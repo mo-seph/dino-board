@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mosasauraboard: documentation</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<main>
+  <nav><a href="./">Mosasauraboard</a><a href="sim/">Simulator</a><a href="prompt.html">Write a behaviour with an AI</a></nav>
+  <p class="tabs"><a id="tab-ideas" href="docs.html?doc=ideas">What it can do</a><a id="tab-api" href="docs.html?doc=api">Reference for behaviour writers</a></p>
+  <article id="doc"><p class="soft">Loading...</p></article>
+  <p class="soft" id="source"></p>
+</main>
+<script src="md.js"></script>
+<script>
+// The documents are the same files the firmware is written against, read from the repository as they are.
+const DOCS = {
+  ideas: { file: "../software/IDEAS.md", title: "What it can do" },
+  api: { file: "../software/API.md", title: "Reference for behaviour writers" },
+};
+const SOURCE = "https://github.com/mo-seph/dino-board/blob/main/software/";
+const PAGES = { "IDEAS.md": "docs.html?doc=ideas", "API.md": "docs.html?doc=api", "PROMPT.md": "prompt.html" };
+const link = href => /^[a-z]+:|^#/.test(href) ? href : (PAGES[href] || SOURCE + href);
+
+const name = new URLSearchParams(location.search).get("doc");
+const key = DOCS[name] ? name : "ideas";
+const doc = DOCS[key];
+document.getElementById("tab-" + key).className = "here";
+document.title = "Mosasauraboard: " + doc.title.toLowerCase();
+const file = doc.file.split("/").pop();
+function note(id, before, label, after) {       // a line of text with one link in it, to the document on GitHub
+  const a = document.createElement("a");
+  a.href = SOURCE + file;
+  a.textContent = label;
+  document.getElementById(id).replaceChildren(before, a, after);
+}
+fetch(doc.file).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(text => {
+  document.getElementById("doc").innerHTML = renderMarkdown(text, link);
+  note("source", "This page is ", file, " from the project's source.");
+}).catch(() => {
+  note("doc", "This page could not be loaded. It can be read ", "on GitHub", ".");
+});
+</script>
+</body>
+</html>

@@ -742,8 +742,17 @@ def test_website_pages_point_at_real_things():
     prompt_page = open(os.path.join(WEB, "prompt.html")).read()
     mark = re.search(r'const MARK = "(.*?)";', prompt_page).group(1)
     assert open(os.path.join(SOFTWARE, "PROMPT.md")).read().count(mark) == 1      # where the idea goes
-    for page in ("index.html", "prompt.html", os.path.join("sim", "index.html")):
+    for page in ("index.html", "prompt.html", "docs.html", os.path.join("sim", "index.html")):
         text = open(os.path.join(WEB, page)).read()
         for link in re.findall(r'href="([^"#:]+)"', text):                       # links within the site
-            target = os.path.normpath(os.path.join(WEB, os.path.dirname(page), link))
+            target = os.path.normpath(os.path.join(WEB, os.path.dirname(page), link.split("?")[0]))
             assert os.path.exists(target), "%s links to %s" % (page, link)
+        for name in re.findall(r'docs\.html\?doc=(\w+)', text):                  # documents asked for by name
+            assert re.search(r'\b%s: \{ file:' % name, open(os.path.join(WEB, "docs.html")).read()), name
+    docs_page = open(os.path.join(WEB, "docs.html")).read()
+    files = re.findall(r'file: "([^"]+)"', docs_page)
+    assert len(files) == 2
+    for f in files:                                                              # the documents it shows exist
+        assert os.path.exists(os.path.normpath(os.path.join(WEB, f))), f
+    for target in re.findall(r'"\w+\.md": "([^"?]+)', docs_page):                 # where it sends links between them
+        assert os.path.exists(os.path.join(WEB, target)), target

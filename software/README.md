@@ -17,7 +17,7 @@ written and tested; the one file that talks to the hardware is a draft that has 
 | `board/code.py`, `board/boot.py` | CircuitPython's start-up files |
 | `sim/hw_fake.py` | A pretend board, used by the tests and the web simulator |
 | `tests/` | `python3 software/tests/run_tests.py` |
-| `../web/` | The website: a landing page, the simulator, and the write-with-an-AI page |
+| `../web/` | The website: a landing page, the simulator, the write-with-an-AI page, and a documentation page (`docs.html`) that shows `IDEAS.md` and `API.md` as they are in this folder, so editing those files updates the site |
 
 ## How it fits together
 
