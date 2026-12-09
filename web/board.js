@@ -48,6 +48,14 @@ def _finish(d, saved, number, name):
     except OSError:
         pass
     print('DONE')
+def _move(d, path):
+    _f.close()
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    os.rename(d + '/_upload.tmp', path)
+    print('DONE')
 def _remove(d, number):
     try:
         for o in os.listdir(d):
@@ -159,6 +167,15 @@ class DinoBoard {
     const done = (await this.exec(`_finish(${JSON.stringify(this.dir)}, ${JSON.stringify(this.saved)}, ${number}, ${JSON.stringify(file)})`)).trim();
     if (done !== "DONE") throw fail("python", done);
     return file;
+  }
+
+  // Any file, by its full path on the board (for the board's own program, not behaviours).
+  async writeFile(path, source) {
+    await this._help();
+    this._check((await this.exec(`_begin(${JSON.stringify(this.dir)})`)).replace("READY", "DONE"));
+    const bytes = typeof source === "string" ? enc.encode(source) : source;
+    for (let i = 0; i < bytes.length; i += 384) await this.exec(`_piece(${JSON.stringify(b64(bytes.subarray(i, i + 384)))})`);
+    this._check(await this.exec(`_move(${JSON.stringify(this.dir)}, ${JSON.stringify(path)})`));
   }
 
   async remove(number) { await this._help(); this._check(await this.exec(`_remove(${JSON.stringify(this.dir)}, ${number})`)); }

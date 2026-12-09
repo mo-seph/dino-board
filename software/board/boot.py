@@ -10,6 +10,12 @@ The drive is shown if any of these is true:
 NOT YET RUN ON HARDWARE."""
 import os
 
+try:
+    import glow
+    glow.fade(0.0, 0.2)
+except Exception as e:
+    print("boot.py glow:", e)
+
 show_drive = True
 try:
     if "KEEP_USB_DRIVE" not in os.listdir("/"):

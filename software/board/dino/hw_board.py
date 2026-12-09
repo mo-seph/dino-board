@@ -75,6 +75,9 @@ class Board:
         self.spine.switch_to_output(value=False)
         self.eye_pin = digitalio.DigitalInOut(PIN_EYE)
         self.eye_pin.switch_to_output(value=False)
+        self.led_en.value = True                       # eye on at once: the sensors below take a while to start
+        time.sleep(0.005)
+        self._glow(0.4)
         self.buzzer = pwmio.PWMOut(PIN_BUZZER, frequency=4000, duty_cycle=0, variable_frequency=True)
         # inputs: every pin claimed (NOTES.md: the motion sensor's interrupt pins waste 73 uA each otherwise)
         self.touch_irq, self.int1, self.int2 = _input(PIN_TOUCH_IRQ), _input(PIN_INT1), _input(PIN_INT2)
@@ -86,13 +89,19 @@ class Board:
         self.touch = self.touch_raw = self.motion = self.compass = None
         self.climate = self.light = self.baro = None
         self._start("touch", self._start_touch)
+        self._glow(0.5)
         self._start("motion", self._start_motion)
+        self._glow(0.6)
         self._start("compass", self._start_compass)
+        self._glow(0.7)
         self._start("temperature", self._start_climate)
+        self._glow(0.8)
         self._start("light", self._start_light)
+        self._glow(0.9)
         self._start("pressure", self._start_baro)
+        self._glow(1.0)
 
-        self._leds_on = False
+        self._leds_on = True                           # the rail is up, from the eye above
         self._buf = bytearray(18 * 3)
         self._eye_buf = bytearray(3)
         self._turn = 0
@@ -237,6 +246,10 @@ class Board:
         if ratio < 0.85:
             return (0.5926 * both + 0.1185 * ir) / scale
         return 0.0
+
+    def _glow(self, level):
+        """The start-up eye (see glow.py): brighter as each part comes up."""
+        neopixel_write.neopixel_write(self.eye_pin, bytes(max(1, int(v * level)) for v in (14, 6, 10)))
 
     def show(self, pixels, eye):
         dark = not any(eye) and not any(any(p) for p in pixels)

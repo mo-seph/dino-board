@@ -21,7 +21,14 @@ at 1.04 V with the switch off (3.5 V on). Expected 0 V. My reading, not yet conf
 charger leaks the cell back onto VBUS, which has only R8 + R9 (300k) and D23 / R4 / R5 (400k) to ground, so
 VBUS floats near 2.5 V and D23 / R4 / R5 hold LDO_EN at half of that less a diode, in the regulator's
 undefined band. Same leak would put about 1.7 V on VBUS_DET (undefined logic level: "plugged in" may read
-true on the cell). Trial fix: 10k from TP4 (VBUS) to TP1 (GND). For v0.2: a VBUS pull-down.
+true on the cell). CORRECTION, same day: not the charger. The owner fitted 10k, then a second 10k (5k in all), from VBUS to
+GND: VBUS only fell from 2.55 V to 1.8 V, so the source supplies about 0.36 mA, and the board still stayed
+on until a meter touched TP14. A source that stiff, present only while the board is on, fits the module's
+own USB D+ pull-up (3.3 V through 1.5k to 2.4k) reaching VBUS through U1's clamp diode (USBLC6 pin 5), then
+D23 / R4 / R5 to LDO_EN: the board holds its own regulator on. My reading from the two voltages; not
+measured directly. Fix fitted by the owner: a 1k stacked on the two 10k (about 830 ohms, VBUS to GND; 6 mA on USB). The board now turns off with the switch on the cell alone.
+For v0.2: do not tie U1's pin 5 to VBUS (give it its own capacitor), or enable from VBUS by a path the
+data lines cannot feed.
 
 2026-12-08: BOARDS ARRIVED; ONE IS RUNNING. CircuitPython 11.0.0 (`generic_esp32s3_supermini`) flashed with
 `esptool --no-stub` (the stub upload failed; a different cable was also used). All six I2C devices answer,
