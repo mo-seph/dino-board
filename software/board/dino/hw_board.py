@@ -111,6 +111,22 @@ class Board:
         from adafruit_bus_device.i2c_device import I2CDevice
         self.touch = adafruit_mpr121.MPR121(self.i2c, address=ADDR_TOUCH)     # the constructor soft-resets it
         self.touch_raw = I2CDevice(self.i2c, ADDR_TOUCH)                      # for reading eight electrodes at once
+        # The library lets the baseline follow a falling reading at once. A finger arriving on the back's
+        # big interleaved electrodes lowers the reading by 80 to 100 counts but over several samples, so
+        # the baseline went down with it and no touch was ever seen (owner's capture, 2026-12-08). Make
+        # the baseline slow to fall. First try (NCLF 255, FDLF 2, sampling every 1 ms) only delayed the
+        # fall by a quarter of a second: in a slide, the hand hovering over the tail half let those
+        # baselines sink before the finger got there (second capture, same day). Now: sample every 4 ms,
+        # and a falling baseline waits 1 s and then moves one count a second; a rising one follows at once.
+        # How the chip's filter behaves is worked out from the two captures and from memory of NXP's
+        # notes AN3891 / AN3944, not read from them: CHECK.
+        with self.touch_raw as dev:
+            dev.write(b"\x5e\x00")                                            # stop: settings only change when stopped
+            for reg, value in ((0x2B, 1), (0x2C, 1), (0x2D, 0), (0x2E, 0),        # rising: MHDR, NHDR, NCLR, FDLR
+                               (0x2F, 1), (0x30, 1), (0x31, 0xFF), (0x32, 0xFF),  # falling: MHDF, NHDF, NCLF, FDLF
+                               (0x5D, 0x22)):                                     # 0.5 us charge, 4 samples, every 4 ms
+                dev.write(bytes((reg, value)))
+            dev.write(b"\x5e\x8f")                                            # run again: 12 electrodes, as the library sets it
 
     def _start_motion(self):
         from adafruit_lsm6ds import AccelRange, GyroRange, Rate

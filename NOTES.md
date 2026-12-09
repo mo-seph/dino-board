@@ -13,6 +13,54 @@ design work and are open to change.
 
 ## State
 
+2026-12-09: website can send a behaviour over the USB cable (`web/board.js`, Web Serial, raw REPL; simulator
+button "Send to my board"; `web/behaviours.html` lists behaviours with their descriptions and can read a
+connected board). Reading and writing checked on a board from a terminal (`tools/try_board.js`), with the drive hidden (`boot.py` now run on hardware: it hides the drive); the browser buttons untried. Details in `software/README.md`.
+SWITCH FAULT: on the cell alone the slide switch does not turn the board off. The owner measured TP14 (LDO_EN)
+at 1.04 V with the switch off (3.5 V on). Expected 0 V. My reading, not yet confirmed by measuring TP4: the
+charger leaks the cell back onto VBUS, which has only R8 + R9 (300k) and D23 / R4 / R5 (400k) to ground, so
+VBUS floats near 2.5 V and D23 / R4 / R5 hold LDO_EN at half of that less a diode, in the regulator's
+undefined band. Same leak would put about 1.7 V on VBUS_DET (undefined logic level: "plugged in" may read
+true on the cell). Trial fix: 10k from TP4 (VBUS) to TP1 (GND). For v0.2: a VBUS pull-down.
+
+2026-12-08: BOARDS ARRIVED; ONE IS RUNNING. CircuitPython 11.0.0 (`generic_esp32s3_supermini`) flashed with
+`esptool --no-stub` (the stub upload failed; a different cable was also used). All six I2C devices answer,
+spine and eye LEDs, motion sensor, the four pads and the buzzer work. The slider did not work until the
+MPR121's baseline filter was slowed (`hw_board.py`, from two captures by `software/board/striptest.py`);
+now all eight electrodes register in a slide. Found on the bench: with no USB power path, a low cell
+(3.2 V) keeps the board off even on USB, and flashing with no cell fitted was unreliable: wanted in v0.2,
+with labels on the test points (map: `testpoints.png`). Not yet done: the rest of "When the boards arrive".
+Case, second version, same day: see `case/README.md` (cell 9.1 x 19.5 x 32 mm, case over the whole tail but the upper lobe's tip, plug-sized
+USB hole, switch notch, click bumps). Not printed.
+
+2026-11-30: PRINTED CASE, FIRST DRAFT, in `case/` (see `case/README.md`). A cover over the parts side with
+a mosasaur's face sculpted on its outside; not yet sliced, printed or tried on a board. To the owner's brief of
+that day: white PLA printed rim-down, 2 mm past the board's edge, ends at the narrow part of the tail (board
+X = 47), bosses for M2 heat-set inserts (3.2 mm hole) at H1 and H2, thin walls over the spine LEDs and the eye (0.6 mm), 2 mm holes over RESET and BOOT. Mine, open to change: each LED pocket has a 0.6 mm floor
+beside the board's edge so the light also shows on the bare face; a nostril hole over the light sensor and a
+slot in the mouth over the buzzer; the belly wall is set back at the USB socket and the switch; the two
+flippers are solid; the cell sits in a 38 x 28 mm pocket with ribs, for a cell up to 6.5 mm thick; the hollow
+needs supports when printed. `make_case.py` checks the case against the board, every part and the cell
+(nothing touches) and that the STL is closed. Part heights other than the module's, the battery connector's and
+the LEDs' are from memory.
+
+2026-11-27: JLCPCB'S PLACEMENT PICTURE CHECKED. The fab house queried the placement of U11 (the BMP580)
+and sent its "Corrected Part Placement" picture of the parts side (the wording of the query was not
+passed on). Read by the assistant from that picture, about 8.7 pixels to the mm, with each part's pad 1
+from the board file marked on an enlargement:
+
+- U11 is right as drawn. JLCPCB's pin-1 mark is on the left side's upper pad, which is pad 1 (VDDIO) on
+  the board; its second mark, right of and above centre, is the port hole. Three sources agree: the
+  board's footprint, JLCPCB's own footprint for C22391138 (pad 1 at -0.78, -0.25; hole at +0.25, -0.25)
+  and the maker's top view (datasheet figure "Pin out top and bottom view"), which is the same pattern
+  turned a quarter turn.
+- JLCPCB's pin-1 mark is also on the board's pad 1 for U1, U2, U3, U4, U5, U6, U7, U8, U9, U10, Q1 to Q4
+  and J2. D23 and D24 show their cathode on pad 1. The eye LED D21 has its mark at pad 1 (data in) and
+  JLCPCB's "VDD" label at the pad that carries VLED. D1, D9 and D18 (the three side LEDs enlarged) have
+  the mark at pad 1 and the window facing off the board.
+- Could not be told from the picture: the buzzer BZ1 (both pads are marked); the other fifteen side
+  LEDs were looked at only at the picture's own size, where all eighteen look alike.
+
 2026-11-26: ORDERED AS `fab/v0.1` STANDS IN THIS REPOSITORY, WITH THE 2 MB MODULE. The history: first
 uploaded on 2026-11-25 from the first v0.1 package (Gerber zip md5 da43ef1e..., the set the release review
 read, without the cell-polarity marks and with the ACC_INT1 stub). The owner then changed the order
@@ -702,6 +750,8 @@ The board as it stands:
 - Qwiic socket J3 at board (69.2, 57.6) opens towards the head: leave room in the case for its plug and cable
   over board x 72 to 78 (5.6 mm clear of parts in front of it), and somewhere for an add-on board to sit.
 - Battery: a pocket in the case holds the cell over the area marked on the board (no ties, no slots).
+- 2026-11-30: the case is drawn (`case/`), with M2 heat-set inserts at H1 and H2 and screws from the bare
+  face, by the owner's brief. The older points below are kept as the record of what was asked.
 - Fixing the board to the case is undecided (the owner, 2026-11-22: press fit has no loose small parts, but
   what goes in can be pulled out). The board has two 2.7 mm (M2.5) holes, H1 in the snout and H2 behind the
   battery connector, at placeholder positions. My
@@ -851,6 +901,7 @@ In this order, on one board first. Each item is something no review could check.
 | `tools/title_outline.py`, `art/lettering.json` | the name and the LED numbers as plain outlines from a font file (needs matplotlib; run only to change the words or the font) |
 | `software/` | the firmware and its documents, started 2026-11-26: see `software/README.md`. The `dino` library, host program and eight behaviours pass 45 desktop tests on a pretend board. `software/board/dino/hw_board.py`, `code.py` and `boot.py` have never run: every bench question in them is marked CHECK |
 | `web/`, `tools/sim_shape.py` | the website (landing page, simulator, write-with-an-AI page) and the board shape the simulator draws. Published 2026-11-26 at https://mo-seph.github.io/dino-board/ by GitHub Pages from the top folder of `main` (the owner turned it on); the simulator was seen working there the same day |
+| `case/`, `tools/case_board.py` | the printed case, first draft 2026-11-30: `case/dino_case.stl`, made by `case/make_case.py` (numpy sculpts the outer surface, OpenSCAD cuts the rest) from `case/board.json`, which `tools/case_board.py` reads from the board file. See `case/README.md` |
 | `output/show_face_art.png`, `output/show_face_art_lines.png` | the show face as drawn: the reversed version on the board, and the white-on-green alternative |
 | `tools/make_upload.sh` | exports Gerbers, BOM and placement file into `fab/<name>/` |
 | `fab/draft2/` | upload set from the first routing pass, for a quote only (superseded) |

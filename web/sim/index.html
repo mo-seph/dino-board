@@ -75,10 +75,13 @@
       <div class="row">
         <button class="primary" id="run">Run it</button>
         <button id="restore">Put the original back</button>
+        <button id="send">Send to my board</button>
         <button id="download">Save as a file</button>
+        <a href="../behaviours.html">What each one does</a>
         <a href="../prompt.html">Have an AI write one</a>
         <a href="../docs.html?doc=api">What a behaviour can use</a>
       </div>
+      <div id="boardnote" class="hint" style="display:none; margin:8px 0 0"></div>
       <div id="error"></div>
       <div class="row" id="errorrow" style="display:none"><button id="copyerror">Copy the error (to give back to the AI)</button></div>
     </section>
@@ -110,6 +113,7 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script src="../board.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -284,6 +288,39 @@ $("download").addEventListener("click", () => {
   const file = status.slots[selected - 1].file || `${String(selected).padStart(2, "0")}_new.py`, a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([$("code").value], {type: "text/x-python"})); a.download = file; a.click(); URL.revokeObjectURL(a.href);
 });
+
+// ---------- the real board, over its USB cable ----------
+let board = null;
+function note(html) { $("boardnote").style.display = html ? "block" : "none"; $("boardnote").innerHTML = html; }
+const HOW_BY_HAND = `press <b>Save as a file</b> and drag the file into the <code>behaviours</code> folder of the <code>CIRCUITPY</code> drive`;
+$("send").addEventListener("click", async () => {
+  if (!DinoBoard.supported()) { note(`This browser cannot talk to the board. Use Chrome or Edge on a computer, or ${HOW_BY_HAND}.`); return; }
+  run();                                                  // try it here first: the same check the board will make
+  const slot = status.slots[selected - 1];
+  if (slot.error && !confirm("This behaviour stops with an error in the simulator. Send it to the board anyway?")) return;
+  $("send").disabled = true;
+  try {
+    if (!board || board.gone) { note("Choose the board in the list the browser shows…"); board = await DinoBoard.connect(); }
+    note("Sending…");
+    const file = await board.put(selected, slot.file || `${String(selected).padStart(2, "0")}_new.py`, $("code").value);
+    await board.restart();
+    note(`Sent. Light ${selected} on the board is now <b>${String(slot.name).replace(/[<&]/g, "")}</b> (<code>${file}</code>), and the board has started it.`);
+  } catch (e) {
+    if (e.name === "NotFoundError") note("");                                          // the list was closed without choosing
+    else if (e.code === "readonly") { try { await board.restart(); } catch (e2) {}
+      note(`The board is showing its <code>CIRCUITPY</code> drive to this computer, and while it does it cannot change its own files.
+        Either ${HOW_BY_HAND}; or, to let this button do it from now on, delete the file <code>KEEP_USB_DRIVE</code> from the drive and unplug and plug in the board.`); }
+    else { note("Could not send: " + String(e.message).replace(/[<&]/g, "")); if (board && board.close) board.close(); board = null; }
+  }
+  $("send").disabled = false;
+});
+// Drop a .py file on the box to put it in this light.
+$("code").addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+$("code").addEventListener("drop", async e => {
+  const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return;
+  e.preventDefault(); $("code").value = await f.text(); run();
+});
+
 $("copyerror").addEventListener("click", async () => {
   const text = "This behaviour stopped with an error:\n\n" + $("error").textContent + "\n\nHere is the file:\n\n" + $("code").value;
   try { await navigator.clipboard.writeText(text); $("copyerror").textContent = "Copied"; } catch (e) { $("copyerror").textContent = "Could not copy: select the text instead"; }
@@ -320,7 +357,9 @@ def frame(now, inputs):
   frameFn = py.globals.get("frame");
   for (let n = 1; n <= 18; n++) { const mine = store.get("dino-slot-" + n);
     if (mine !== null) { py.globals.set("_src", mine); py.runPython(`host.load_source(${n}, _src, host.slots[${n - 1}].file or "${String(n).padStart(2, "0")}_new.py")`); } }
-  refresh(); select(status.current || 1, false);
+  refresh();
+  const asked = parseInt(new URLSearchParams(location.search).get("light"), 10);
+  select(asked >= 1 && asked <= 18 ? asked : status.current || 1, asked >= 1 && asked <= 18);
   let last = 0, shownState = "";
   function tick(ms) {
     requestAnimationFrame(tick);

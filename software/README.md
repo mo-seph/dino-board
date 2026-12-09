@@ -81,6 +81,27 @@ Not done yet. When the boards arrive, after the checks in `NOTES.md`, "When the 
 5. Only then delete `KEEP_USB_DRIVE` from the drive. With it gone the drive is hidden unless the snout
    is held at switch-on, and the board can save scores and (later) take behaviours over Wi-Fi.
 
+## Sending a behaviour from the website
+
+The simulator's **Send to my board** button (and "Show what is on my board" on the behaviours page) talk
+to the board over its USB cable with Web Serial: Chrome or Edge on a computer; not Safari, Firefox or
+phones. `web/board.js` stops the board's program, uses CircuitPython's raw REPL to write the file as
+`behaviours/NN_name.py` (replacing whatever had that number), notes that light in `saved/_host.json` so it
+starts first, and restarts the program. Nothing extra runs on the board.
+
+It only works with the drive hidden (step 5 above), because CircuitPython cannot write its own files while
+a computer has the drive. With the drive showing, the button says so and the file goes on by hand.
+
+`node tools/test_board_js.js` checks `board.js` against `tools/fake_repl.py`, a stand-in for the raw
+REPL. `node tools/try_board.js <device> list` runs the same code against a real board from a terminal.
+Run on a board on 2026-12-09 with `try_board.js` (list, and a put with the drive hidden; the board's
+USB vendor number is 0x303A). The browser path itself (Web Serial, the buttons) has not been tried.
+After a reset the board took about 30 seconds to reappear on USB.
+
+Not over Wi-Fi from the website: a page served over https may not call a plain-http device on the home
+network, and the board would need the Wi-Fi password first, which needs the cable anyway. Wi-Fi would mean
+the board serving its own page (below).
+
 ## Not written yet
 
 - The board's own web page (join Wi-Fi, see the 18 slots, paste a behaviour, read an error).
