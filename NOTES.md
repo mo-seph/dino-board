@@ -13,6 +13,14 @@ design work and are open to change.
 
 ## State
 
+2026-12-10 (evening): FIRST USE OF THE BEHAVIOURS PAGE ON THE BOARD, by the owner: connecting, updating
+the board's program and putting behaviours on lights all worked, but the board went dark after each
+change. Cause: `board.js` asked for the restart from the raw prompt, and CircuitPython 11 then comes back
+to the raw prompt without running `code.py`. Fixed: leave the raw prompt (ctrl-B), then ctrl-D. Seen on
+the board from a terminal afterwards: the program runs after a restart (stopped inside a behaviour's
+`update`), and the sound setting in non-volatile memory writes and reads back. Not yet seen: the board
+actually silent with sound off; the drive switch.
+
 2026-12-10 (later): THE CABLE IS THE MAIN ROUTE; Wi-Fi is parked as experimental. The website's behaviours
 page is rebuilt for someone who does not program: connect, see what is on each of the 18 lights, add any of
 the 38 behaviours to a chosen light in a chosen colour, take one off; switch the sound off; switch drive

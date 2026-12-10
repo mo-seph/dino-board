@@ -41,6 +41,6 @@ py.stdout.on("data", d => board.feed(d));
   info = await board.info(); assert.strictEqual(info.quiet, false); assert.strictEqual(info.drive, 2);
   await board.remove(12); assert.ok(!fs.existsSync(path.join(dir, "12_snow.py")));
   await assert.rejects(board.exec("1/0"), e => e.code === "python" && /ZeroDivisionError/.test(e.message));
-  await board.restart();
+  assert.strictEqual(await board.restart(), true, "the board must say it is restarting, and not come back to the raw prompt");
   console.log("board.js: all checks pass");
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => { py.kill(); fs.rmSync(root, {recursive: true}); });

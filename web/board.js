@@ -270,11 +270,19 @@ class DinoBoard {
   }
 
   // Start the board's program again (as if it had just been switched on, but without a power cycle).
+  // It has to leave the raw prompt first: CircuitPython only runs code.py after a restart asked for at
+  // the ordinary prompt. (A restart from the raw prompt comes straight back to the raw prompt, and the
+  // board sits there dark: seen on the board, 2026-12-10.) True if the board said it was restarting.
   async restart() {
-    if (!this._raw) return;
-    await this._write("import supervisor\rsupervisor.reload()\r\x04");
-    await sleep(300);
+    if (!this._raw) return true;
+    this._in = "";
+    await this._write("\x02"); await sleep(250);         // ctrl-B: out of the raw prompt, to the ordinary one
+    await this._write("\x04");                           // ctrl-D there: soft reboot, which runs code.py
     this._raw = false; this._helped = false;
+    try { await this._until(s => s.includes("soft reboot"), 3000, "restarting"); } catch (e) { return false; }
+    await sleep(200);
+    if (this._in.includes(RAW_PROMPT)) throw fail("timeout", "The board did not start its program again. Switch it off and on.");
+    return true;
   }
 }
 

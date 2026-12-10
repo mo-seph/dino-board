@@ -15,12 +15,24 @@ while True:
     elif c == b"\x01":
         raw, code = True, b""
         out.write(b"\r\nraw REPL; CTRL-B to exit\r\n>")
+    elif c == b"\x02":                 # ctrl-B: back to the ordinary prompt
+        raw, code = False, b""
+        out.write(b"\r\n>>> ")
+    elif c == b"\x04" and not raw:      # ctrl-D at the ordinary prompt: the board restarts and runs code.py
+        out.write(b"\r\nsoft reboot\r\n\r\ncode.py output:\r\n")
+        out.flush()
+        break
     elif c == b"\x04" and raw:
         text, err = io.StringIO(), ""
         try:
             with contextlib.redirect_stdout(text):
                 exec(compile(code.decode().replace("\r", "\n"), "<stdin>", "exec"), space)
-        except (ImportError, SystemExit):   # supervisor.reload() or a reset: the board would restart here
+        except ImportError:         # supervisor.reload() from the raw prompt: the real board comes back to
+            code = b""              # the raw prompt WITHOUT running code.py, so that is not a restart
+            out.write(b"OKsoft reboot\r\nraw REPL; CTRL-B to exit\r\n>")
+            out.flush()
+            continue
+        except SystemExit:          # microcontroller.reset(): a real reset
             break
         except Exception:
             err = traceback.format_exc()
