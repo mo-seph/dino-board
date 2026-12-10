@@ -78,33 +78,68 @@ Not done yet. When the boards arrive, after the checks in `NOTES.md`, "When the 
 4. Work through every line marked `CHECK` in `board/dino/hw_board.py`: LED colour order, the signs of
    the three movement directions, the compass against a real one, the slider's ends, the light
    sensor's scale, sleep on a flat battery.
-5. Only then delete `KEEP_USB_DRIVE` from the drive. With it gone the drive is hidden unless the snout
-   is held at switch-on, and the board can save scores and (later) take behaviours over Wi-Fi.
+5. Only then delete `KEEP_USB_DRIVE` from the drive (or press "Put it back to normal" on the website's
+   behaviours page). The drive is then hidden unless the snout is held at switch-on, and the board can
+   save scores and take behaviours from the website.
 
-## Sending a behaviour from the website
+## The website and the board, over the USB cable
 
-The simulator's **Send to my board** button (and "Show what is on my board" on the behaviours page) talk
-to the board over its USB cable with Web Serial: Chrome or Edge on a computer; not Safari, Firefox or
-phones. `web/board.js` stops the board's program, uses CircuitPython's raw REPL to write the file as
-`behaviours/NN_name.py` (replacing whatever had that number), notes that light in `saved/_host.json` so it
-starts first, and restarts the program. Nothing extra runs on the board.
+This is the main way to manage a board. The behaviours page (`web/behaviours.html`) is written for
+someone who does not program: **Connect to my dinosaur** reads what is on each of the 18 lights (name,
+colour, description); the list underneath is every behaviour in `software/library/` and the starting
+eight, each with its description, a link to try it in the simulator, and **Put it on my dinosaur** with a
+choice of light and colour. The simulator's **Send to my board** does the same for code being written.
 
-It only works with the drive hidden (step 5 above), because CircuitPython cannot write its own files while
-a computer has the drive. With the drive showing, the button says so and the file goes on by hand.
+How it works: Web Serial (Chrome or Edge on a computer; not Safari, Firefox or phones). `web/board.js`
+stops the board's program, uses CircuitPython's raw REPL to read or write files, and restarts the
+program. Nothing extra runs on the board. A behaviour is written as `behaviours/NN_name.py`, replacing
+whatever had that number; the colour chosen on the page is written into its `COLOUR =` line.
+
+Three things the page can also do:
+
+- **Sound on or off.** One byte in the chip's non-volatile memory (`microcontroller.nvm[1]`, 1 = quiet),
+  read by `hw_board.Board.setting("quiet")`; the host then starts no sound at all, its own menu beeps
+  included.
+- **Drive mode.** The board either looks after its own files (normal: the page can change it, scores are
+  saved) or shows them to the computer as the CIRCUITPY drive (for copying files by hand). The choice is
+  `microcontroller.nvm[0]` (1 show, 2 hide), read by `boot.py`, so the page can switch either way and
+  then resets the board. If it has never been set, a file called `KEEP_USB_DRIVE` decides, as before.
+  Holding the snout while plugging in always shows the drive.
+- **Update the board's own program.** `software/board/files.json` lists the program's files with a version
+  worked out from their contents (`python3 tools/board_files.py`; a test fails if it is stale). The page
+  compares it with `/version.txt` on the board and offers to send the files. The libraries in `/lib` and
+  CircuitPython itself are not part of this: those still need drive mode or `esptool`.
 
 `node tools/test_board_js.js` checks `board.js` against `tools/fake_repl.py`, a stand-in for the raw
 REPL. `node tools/try_board.js <device> list` runs the same code against a real board from a terminal.
 Run on a board on 2026-12-09 with `try_board.js` (list, and a put with the drive hidden; the board's
-USB vendor number is 0x303A). The browser path itself (Web Serial, the buttons) has not been tried.
+USB vendor number is 0x303A). `node tools/try_board.js <device> sync` sends the board's own program.
 After a reset the board took about 30 seconds to reappear on USB.
 
-Not over Wi-Fi from the website: a page served over https may not call a plain-http device on the home
-network, and the board would need the Wi-Fi password first, which needs the cable anyway. Wi-Fi would mean
-the board serving its own page (below).
+## The board's own page, over Wi-Fi
+
+First version, 2026-12-10. `board/dino/net.py` is a very small web server that the host polls once a
+frame; `board/dino/page.html` is the page it serves. On the same Wi-Fi, a phone or computer opens
+`http://dino.local` (or the board's address) and sees every light with its name and description, can start
+one, change one, paste or upload a new one, take one off, and add any behaviour from `software/library/`
+(the page fetches those from the website, so that part needs the internet too).
+
+- The network's name and password are kept in the board's `settings.toml` as `DINO_WIFI_NAME` and
+  `DINO_WIFI_PASSWORD`; `DINO_NAME` changes `dino` to something else when there are two boards. The
+  website's behaviours page has a "Set up Wi-Fi" box that writes them over the USB cable.
+- `code.py` joins at start-up if a name is set and the board is on USB power or its cell is above 3.6 V.
+  Joining blocks for up to 10 seconds. The eye shows blue for a moment when it is on the network.
+- Not from the website itself: a page served over https may not call a plain-http device on the home
+  network, which is why the board serves its own page.
+- No password on the page: anyone on the same Wi-Fi can change the board's behaviours.
+- Wi-Fi stays on while the board is on, which will shorten battery life a lot. Not measured.
+
+The server is tested on a desktop with real web requests (`run_tests.py web`), Python's sockets standing
+in for the board's. NOT YET RUN ON A BOARD: the Wi-Fi and mDNS calls in `net.join` are from memory of
+CircuitPython's API, and the power question (a Wi-Fi burst on a low cell) is open.
 
 ## Not written yet
 
-- The board's own web page (join Wi-Fi, see the 18 slots, paste a behaviour, read an error).
 - Messages between boards (`dino.herd`) and to a phone (`dino.show`, `dino.inbox`). See `BROKERS.md`.
 - Sleep: after a while untouched, and waking on movement.
 - The motion sensor's own tap and free-fall detectors (the library does not expose them; for now both

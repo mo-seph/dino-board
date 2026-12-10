@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Mosasauraboard</title>
+<style>
+:root{--bg:#f4f1ea;--fg:#1c2421;--soft:#5d6a65;--card:#fffdf8;--line:#d8d2c4;--accent:#0a7d6c;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#111614;--fg:#e7ece9;--soft:#9aa8a3;--card:#1a211f;--line:#2c3633;--accent:#4fd1b8;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:14px 12px 60px}h1{font-size:24px;margin:4px 0}h2{font-size:18px;margin:26px 0 6px}
+.soft{color:var(--soft);font-size:14px}.bad{color:var(--bad);white-space:pre-wrap;font:13px ui-monospace,monospace}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:7px 0}
+details.run{border-color:var(--accent)}details.empty summary{color:var(--soft);font-weight:400}
+summary{padding:11px 12px;cursor:pointer;display:flex;align-items:center;gap:10px;font-weight:600;list-style:none}
+summary::-webkit-details-marker{display:none}.n{width:24px;text-align:right;color:var(--soft);font-weight:400}
+.dot{width:16px;height:16px;border-radius:50%;border:1px solid var(--line);flex:none}.tag{margin-left:auto;font-size:13px;font-weight:400;color:var(--accent)}
+.body{padding:0 12px 12px}.body p{margin:0 0 10px;white-space:pre-line}
+button,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 12px;margin:0 6px 6px 0}
+button.go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+textarea{width:100%;height:300px;font:13px/1.4 ui-monospace,monospace;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:8px;white-space:pre;tab-size:4}
+#msg{position:sticky;top:0;background:var(--bg);padding:6px 0;min-height:1.5em;z-index:1}
+</style></head><body><main>
+<h1 id="title">Mosasauraboard</h1>
+<div class="soft" id="power"></div>
+<div id="msg" class="soft"></div>
+<h2>On the board</h2>
+<div id="slots"></div>
+<h2 id="edith">Write or paste one</h2>
+<p class="soft">Goes on light <select id="edn"></select> <input type="file" id="file" accept=".py,text/x-python,text/plain"></p>
+<textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<p><button class="go" id="save">Put it on the board</button></p>
+<h2>More to try</h2>
+<p class="soft">From the Mosasauraboard website. Needs the internet as well as the board.</p>
+<div id="lib"><button id="loadlib">Show the list</button></div>
+</main><script>
+"use strict";
+const $=id=>document.getElementById(id),LIB="https://mo-seph.github.io/dino-board/software/library/";
+let st=null,open=0;
+const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":"soft"};
+const css=c=>Array.isArray(c)?`rgb(${c.map(Math.round).join(",")})`:c==="off"?"transparent":c;
+const el=(tag,props,...kids)=>{const e=Object.assign(document.createElement(tag),props||{});e.append(...kids);return e};
+async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:"POST",body});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+function about(t){return (t||"").replace(/^[^:\n]{1,40}:\s*/,"").replace(/([^\n])\n(?!\n)/g,"$1 ").replace(/^./,c=>c.toUpperCase())}
+function describe(src){const d=/^\s*(?:"""([\s\S]*?)"""|'''([\s\S]*?)''')/.exec(src),n=/^NAME\s*=\s*(["'])(.*?)\1/m.exec(src),c=/^COLOUR\s*=\s*(["'])(.*?)\1/m.exec(src);
+  return{name:n?n[2]:"",colour:c?c[2]:"white",about:d?(d[1]!==undefined?d[1]:d[2]).trim():""}}
+function draw(){
+  const box=$("slots");box.textContent="";
+  for(const s of st.slots){
+    const used=s.loaded||s.error,d=el("details",{className:(s.number===st.current?"run ":"")+(used?"":"empty"),open:open===s.number});
+    d.addEventListener("toggle",()=>{if(d.open)open=s.number;else if(open===s.number)open=0});
+    d.append(el("summary",{},el("span",{className:"n",textContent:s.number}),el("span",{className:"dot",style:"background:"+(s.loaded?css(s.colour):"transparent")}),
+      el("span",{textContent:used?s.name:"empty"}),el("span",{className:"tag",textContent:s.error?"stopped":s.number===st.current?"running":""})));
+    const b=el("div",{className:"body"});
+    if(used){
+      b.append(el("p",{textContent:about(s.about)||"It does not say what it does."}));
+      if(s.error)b.append(el("p",{className:"bad",textContent:s.error}));
+      b.append(el("button",{className:"go",textContent:"Start it",onclick:()=>act("/api/select?n="+s.number,"Started "+s.name)}),
+        el("button",{textContent:"Change it",onclick:()=>edit(s.number)}),
+        el("button",{textContent:"Take it off",onclick:()=>{if(confirm("Take "+s.name+" off the board?"))act("/api/remove?n="+s.number,"Light "+s.number+" is empty")}}));
+    }else b.append(el("button",{textContent:"Write one here",onclick:()=>edit(s.number)}));
+    d.append(b);box.append(d);
+  }
+  $("title").textContent=st.hostname?"Mosasauraboard: "+st.hostname:"Mosasauraboard";
+  $("power").textContent="Battery "+Math.round(st.battery*100)+"%"+(st.plugged_in?", plugged in":"")+(st.storage_ok?"":". It cannot save just now: changes last until it is switched off.");
+}
+async function refresh(){try{st=await api("/api/status");draw()}catch(e){say("The board is not answering. Is it switched on?",true)}}
+async function act(path,done){try{await api(path,"");say(done);await refresh()}catch(e){say(e.message,true)}}
+async function edit(n){$("edn").value=n;const s=st.slots[n-1];
+  $("code").value=s.loaded||s.error?await (await fetch("/api/source?n="+n)).text():'"""Say here what it does and how to use it."""\nNAME = "New behaviour"\nCOLOUR = "white"\n\n\ndef update(dino):\n    dino.leds.fill("off")\n    dino.leds.dot(dino.slider.pos, "white")\n';
+  $("edith").scrollIntoView({behavior:"smooth"})}
+async function put(n,src){
+  const d=describe(src);say("Sending…");
+  try{const r=await api("/api/put?n="+n+"&name="+encodeURIComponent(d.name||"behaviour"),src);
+    say(r.error?"It is on light "+n+" but stops with an error:\n"+r.error:"Light "+n+" is now "+(d.name||"your behaviour")+(r.kept?".":" (until the board is switched off: it could not save)."),!!r.error);
+    open=n;await refresh()}catch(e){say(e.message,true)}}
+$("save").onclick=()=>put(+$("edn").value,$("code").value);
+$("file").onchange=async e=>{const f=e.target.files[0];if(f)$("code").value=await f.text()};
+for(let n=1;n<=18;n++)$("edn").append(el("option",{value:n,textContent:n}));
+$("loadlib").onclick=async()=>{
+  const box=$("lib");box.textContent="Loading…";
+  try{const names=await (await fetch(LIB+"index.json")).json();box.textContent="";
+    for(const f of names){const src=await (await fetch(LIB+f)).text(),d=describe(src),sel=el("select");
+      for(const s of st.slots)sel.append(el("option",{value:s.number,textContent:"light "+s.number+(s.loaded||s.error?" ("+s.name+")":" (empty)")}));
+      const free=st.slots.find(s=>!s.loaded&&!s.error);if(free)sel.value=free.number;
+      box.append(el("details",{},el("summary",{},el("span",{className:"dot",style:"background:"+css(d.colour)}),el("span",{textContent:d.name||f})),
+        el("div",{className:"body"},el("p",{textContent:about(d.about)}),el("span",{className:"soft",textContent:"Put it on "}),sel,
+          el("button",{className:"go",textContent:"Add",onclick:()=>{const n=+sel.value,s=st.slots[n-1];if((s.loaded||s.error)&&!confirm("Replace "+s.name+" on light "+n+"?"))return;put(n,src);scrollTo({top:0,behavior:"smooth"})}}))))}
+  }catch(e){box.textContent="Could not load the list: "+e.message}};
+refresh();setInterval(()=>{if(!document.hidden&&document.activeElement.tagName!=="SELECT")refresh()},4000);
+</script></body></html>

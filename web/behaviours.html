@@ -8,72 +8,226 @@
 <link rel="stylesheet" href="site.css">
 <style>
   details { background:var(--card); border:1px solid var(--line); border-radius:12px; margin:8px 0; }
-  summary { padding:12px 14px; cursor:pointer; display:flex; align-items:center; gap:12px; font-size:18px; font-weight:600; list-style:none; }
+  summary { padding:11px 14px; cursor:pointer; display:flex; align-items:center; gap:12px; font-size:17px; font-weight:600; list-style:none; }
   summary::-webkit-details-marker { display:none; }
-  .n { width:30px; text-align:right; color:var(--soft); font-weight:400; font-variant-numeric:tabular-nums; }
+  summary .tag { margin-left:auto; font-size:13px; font-weight:400; color:var(--soft); }
+  .n { width:26px; text-align:right; color:var(--soft); font-weight:400; font-variant-numeric:tabular-nums; }
   .dot { width:18px; height:18px; border-radius:50%; border:1px solid var(--line); flex:none; }
-  .body { padding:0 14px 12px 56px; }
-  .body p { margin:0 0 8px; white-space:pre-line; }
-  @media (max-width:500px) { .body { padding-left:14px; } }
+  .body { padding:0 14px 12px 14px; }
+  .body p { margin:0 0 10px; }
+  .row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; }
+  button, select { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:6px 12px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.go { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  @media (prefers-color-scheme: dark) { button.go { color:#06231d; } }
+  .sw { width:26px; height:26px; border-radius:50%; border:2px solid var(--line); padding:0; }
+  .sw.on { outline:3px solid var(--accent); outline-offset:2px; }
+  #back { display:grid; grid-template-columns:repeat(18, 1fr); gap:4px; margin:12px 0 4px; max-width:620px; }
+  #back button { padding:0; aspect-ratio:1; border-radius:50%; font-size:12px; color:var(--soft); display:flex; align-items:center; justify-content:center; min-width:0; }
+  #back button.full { color:#000; font-weight:600; border-color:transparent; }
+  #status { min-height:1.6em; margin:8px 0; }
+  #status.bad { color:#b3261e; }
+  .note { border-left:3px solid var(--accent); border-radius:0; padding:6px 12px; margin:10px 0; background:var(--card); }
+  input[type=text], input[type=password] { font:inherit; padding:7px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:9px; }
 </style>
 </head>
 <body>
 <main>
   <nav><a href="./">Mosasauraboard</a><a href="sim/">Simulator</a><a href="docs.html">Documentation</a><a href="prompt.html">Write a behaviour with an AI</a></nav>
   <h1>Behaviours</h1>
-  <p class="lead">Each light on the back stands for one behaviour. To choose one, hold the snout, slide a finger along the back to its light, and let go.</p>
-  <h2 id="heading">The ones every board starts with</h2>
-  <div id="list"><p class="soft">Loading…</p></div>
-  <p><button class="plain" id="mine">Show what is on my board</button> <span class="soft" id="note"></span></p>
-  <p class="soft">Showing what is on a board needs its USB cable, and Chrome or Edge on a computer. A phone can only show the list every board starts with.
-    To put a new behaviour on the board, open the <a href="sim/">simulator</a>, pick a light, and press <b>Send to my board</b>.</p>
-  <details id="drive" style="display:none"><summary style="font-size:15px; font-weight:400">The board's USB drive</summary><div class="body" style="padding-left:14px">
-    <p>The board either shows its files to the computer as a drive called CIRCUITPY, or looks after them itself (so this site can send behaviours and the board can remember scores). It cannot do both.
-      A change here happens the next time the board is unplugged and plugged in. Touching the snout while plugging it in also shows the drive.</p>
-    <button class="plain" id="showdrive">Show the drive</button><button class="plain" id="hidedrive">Hide the drive</button> <span class="soft" id="drivenote"></span>
+  <p class="lead">Each light on the dinosaur's back holds one behaviour: a game, an experiment or something useful.
+    To choose one on the board, hold the snout, slide a finger along the back to its light, and let go.</p>
+
+  <h2>My dinosaur</h2>
+  <div id="nousb" class="note" style="display:none">To see and change what is on a dinosaur, open this page in <b>Chrome</b> or <b>Edge</b> on a computer and plug the dinosaur in with a USB cable.
+    Phones, Safari and Firefox can read this page but cannot talk to the board.</div>
+  <div id="usb">
+    <p id="intro">Plug the dinosaur into this computer with a USB cable and switch it on, then:</p>
+    <div class="row"><button class="go" id="connect">Connect to my dinosaur</button>
+      <button id="sound" style="display:none"></button><button id="reread" style="display:none">Read it again</button></div>
+    <div id="status" class="soft"></div>
+    <div id="drivemode" class="note" style="display:none">This dinosaur is showing its files to the computer as a drive called CIRCUITPY. While it does, this page can look but cannot change anything on it.
+      <div class="row"><button id="normal">Put it back to normal</button></div></div>
+    <div id="old" class="note" style="display:none">The dinosaur's own program is not the same as the newest one here.
+      <div class="row"><button id="update">Update the dinosaur</button> <span class="soft">Takes about a minute. Its behaviours and scores are kept.</span></div></div>
+    <div id="back" style="display:none"></div>
+    <div id="mine"></div>
+  </div>
+
+  <h2>Behaviours to choose from</h2>
+  <p class="soft">Open one to read what it does. <b>Try it</b> runs it on a pretend dinosaur in this page's simulator. <b>Put it on my dinosaur</b> sends it down the cable to the light you choose.</p>
+  <div id="library"><p class="soft">Loading…</p></div>
+
+  <h2>Looking after the board</h2>
+  <details><summary style="font-size:15px; font-weight:400">Drive mode: getting at the board's files</summary><div class="body">
+    <p>Normally the dinosaur looks after its own files, so this page can change its behaviours and it can remember scores.
+      In drive mode it shows them to the computer instead, as a USB drive called CIRCUITPY, for copying files by hand or changing its software. It cannot do both at once.
+      Either button restarts the dinosaur; it takes up to half a minute to come back.</p>
+    <div class="row"><button id="showdrive">Switch to drive mode</button><button id="hidedrive">Back to normal</button></div>
+    <p class="soft">If it will not connect at all: hold a finger on the snout while plugging it in, and it starts in drive mode.</p>
+  </div></details>
+  <details id="wifi"><summary style="font-size:15px; font-weight:400">Wi-Fi (experimental, not yet tried on a real board)</summary><div class="body">
+    <p>On a home Wi-Fi the board can serve its own page for a phone. Type the network's name and password; they go from this page straight to the board and nowhere else.
+      Leave the name empty and press the button to turn Wi-Fi off again.</p>
+    <div class="row"><input type="text" id="ssid" placeholder="Wi-Fi name" autocomplete="off" autocapitalize="off">
+      <input type="password" id="wifipass" placeholder="Wi-Fi password" autocomplete="off">
+      <input type="text" id="hostname" placeholder="board's name (dino)" autocomplete="off" autocapitalize="off" style="width:11em"></div>
+    <div class="row"><button id="setwifi">Send to the board</button></div>
   </div></details>
 </main>
 <script src="board.js"></script>
 <script>
 "use strict";
-const $ = id => document.getElementById(id), DIR = "../software/board/behaviours/";
-const css = c => ({off: "transparent"}[c] || c);
-function show(files) {
-  const list = $("list"); list.innerHTML = "";
-  if (!files.length) { list.innerHTML = '<p class="soft">No behaviours.</p>'; return; }
-  for (const f of files) {
-    const d = DinoBoard.describe(f.source, f.file), box = document.createElement("details"), sum = document.createElement("summary");
-    const n = document.createElement("span"); n.className = "n"; n.textContent = f.number;
-    const dot = document.createElement("span"); dot.className = "dot"; dot.style.background = css(d.colour);
-    const name = document.createElement("span"); name.textContent = d.name;
-    sum.append(n, dot, name);
-    const body = document.createElement("div"); body.className = "body";
-    const about = document.createElement("p");
-    about.textContent = (d.about.replace(/^[^:\n]{1,40}:\s*/, "").replace(/([^\n])\n(?!\n)/g, "$1 ") || "This one does not say what it does.").replace(/^./, c => c.toUpperCase());
-    body.append(about);
-    if (f.standard) { const a = document.createElement("a"); a.href = "sim/?light=" + f.number; a.textContent = "Try it in the simulator"; body.append(a); }
-    box.append(sum, body); list.append(box);
-  }
-}
-async function standard() {
-  const names = await (await fetch(DIR + "index.json", {cache: "no-cache"})).json();
-  return Promise.all(names.map(async file => ({number: parseInt(file, 10), file, standard: true, source: await (await fetch(DIR + file, {cache: "no-cache"})).text()})));
-}
-standard().then(show).catch(e => { $("list").innerHTML = '<p class="soft">Could not load the list: ' + e.message + "</p>"; });
+const $ = id => document.getElementById(id);
+const STD = "../software/board/behaviours/", LIB = "../software/library/", PROGRAM = "../software/board/";
+const COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white"];
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
+const css = c => c === "off" ? "transparent" : c;
+const about = text => (text.replace(/^[^:\n]{1,40}:\s*/, "").replace(/([^\n])\n(?!\n)/g, "$1 ") || "It does not say what it does.").replace(/^./, c => c.toUpperCase());
+const withColour = (src, colour) => /^COLOUR\s*=.*$/m.test(src) ? src.replace(/^COLOUR\s*=.*$/m, `COLOUR = "${colour}"`)
+  : /^NAME\s*=.*$/m.test(src) ? src.replace(/^(NAME\s*=.*)$/m, `$1\nCOLOUR = "${colour}"`) : `COLOUR = "${colour}"\n` + src;
+const fileName = name => (name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "behaviour") + ".py";
 
-let board = null;
-async function connected() { if (!board || board.gone) board = await DinoBoard.connect(); return board; }
-if (!DinoBoard.supported()) $("mine").style.display = "none";
-$("mine").addEventListener("click", async () => {
-  $("note").textContent = "Reading the board…";
-  try { const b = await connected(), files = await b.list(); await b.restart();
-    show(files); $("heading").textContent = "On this board"; $("note").textContent = ""; $("drive").style.display = ""; }
-  catch (e) { $("note").textContent = e.name === "NotFoundError" ? "" : "Could not read the board: " + e.message; if (board && board.close && e.name !== "NotFoundError") { board.close(); board = null; } }
+let board = null, busy = false, info = null, mine = null, catalogue = [], latest = null;   // mine: {number: {file, source}} once read
+
+function say(text, bad) { $("status").textContent = text || ""; $("status").className = bad ? "bad" : "soft"; }
+function swatches(current, pick) {
+  const row = el("span", {className: "row", style: "margin:0"});
+  for (const c of COLOURS) row.append(el("button", {className: "sw" + (c === current ? " on" : ""), title: c, style: "background:" + c,
+    onclick: () => { row.querySelectorAll(".sw").forEach(b => b.classList.remove("on")); row.children[COLOURS.indexOf(c)].classList.add("on"); pick(c); }}));
+  return row;
+}
+
+// ---------- talking to the board: one thing at a time, and always start its program again afterwards ----------
+async function work(what, fn) {
+  if (busy) return;
+  busy = true; document.querySelectorAll("button").forEach(b => b.disabled = true); say(what);
+  let done = false;
+  try {
+    if (!board || board.gone) { say("Choose the dinosaur in the list the browser shows…"); board = await DinoBoard.connect(); say(what); }
+    const message = await fn(board);
+    if (board && !board.gone) await board.restart();
+    say(message || ""); done = true;
+  } catch (e) {
+    if (e.name === "NotFoundError") say("");                                       // the list was closed without choosing
+    else if (e.code === "readonly") { say("The dinosaur is in drive mode, so nothing on it can be changed. Use “Put it back to normal” first.", true); try { await board.restart(); } catch (e2) {} }
+    else { say(e.code === "timeout" ? "The dinosaur did not answer. Is it plugged in and switched on? If it has only just been plugged in or restarted, wait half a minute and try again."
+        : "That did not work: " + e.message, true);
+      try { if (board && board.close) await board.close(); } catch (e2) {} board = null; }
+  }
+  busy = false; document.querySelectorAll("button").forEach(b => b.disabled = false);
+  render();
+  return done;
+}
+async function read(b) {
+  info = await b.info();
+  mine = {};
+  for (const f of await b.list()) mine[f.number] = f;
+}
+const connect = () => work("Reading the dinosaur…", async b => { await read(b); return "Connected. This is what is on it."; });
+
+function render() {
+  const on = !!(mine && info);
+  $("connect").style.display = on ? "none" : ""; $("intro").style.display = on ? "none" : "";
+  $("sound").style.display = $("reread").style.display = on ? "" : "none";
+  $("back").style.display = on ? "" : "none";
+  $("drivemode").style.display = on && !info.writable ? "" : "none";
+  $("old").style.display = on && info.writable && latest && info.version !== latest.version ? "" : "none";
+  $("back").textContent = ""; $("mine").textContent = "";
+  if (on) {
+    $("sound").textContent = info.quiet === null ? "Sound: (this board's program is too old to switch it)" : info.quiet ? "Sound is off: turn it on" : "Sound is on: turn it off";
+    $("sound").disabled = busy || info.quiet === null;
+    for (let n = 1; n <= 18; n++) {
+      const f = mine[n], d = f && DinoBoard.describe(f.source, f.file);
+      $("back").append(el("button", {className: f ? "full" : "", textContent: n, title: f ? d.name : "empty", style: f ? "background:" + css(d.colour) : "",
+        onclick: () => { const t = $("light" + n); if (t) { t.open = true; t.scrollIntoView({behavior: "smooth", block: "center"}); } }}));
+      if (!f) continue;
+      let colour = d.colour;
+      const body = el("div", {className: "body"}, el("p", {textContent: about(d.about)}));
+      if (info.writable) body.append(
+        el("div", {className: "row"}, el("span", {className: "soft", textContent: "Its colour:"}), swatches(COLOURS.includes(d.colour) ? d.colour : null, c => { colour = c; }),
+          el("button", {textContent: "Change colour", onclick: () => put(n, f.file.replace(/^\d+_/, ""), withColour(f.source, colour), d.name)})),
+        el("div", {className: "row"}, el("button", {textContent: "Take it off the dinosaur", onclick: () => confirm(`Take ${d.name} off light ${n}?`) &&
+          work("Taking it off…", async b => { await b.remove(n); delete mine[n]; return `Light ${n} is empty.`; })})));
+      $("mine").append(el("details", {id: "light" + n}, el("summary", {}, el("span", {className: "n", textContent: n}), el("span", {className: "dot", style: "background:" + css(d.colour)}), el("span", {textContent: d.name})), body));
+    }
+    if (!Object.keys(mine).length) $("mine").append(el("p", {className: "soft", textContent: "There are no behaviours on it. Choose some from the list below."}));
+  }
+  drawLibrary();
+}
+
+function put(n, file, source, name) {
+  return work(`Putting ${name} on light ${n}…`, async b => {
+    const kept = await b.put(n, file, source);
+    if (mine) mine[n] = {number: n, file: kept, source};
+    return `${name} is on light ${n}, and the dinosaur has started it.`;
+  });
+}
+
+// ---------- the list to choose from ----------
+function drawLibrary() {
+  const box = $("library"), open = new Set([...box.querySelectorAll("details[open]")].map(d => d.dataset.file));
+  box.textContent = "";
+  for (const item of catalogue) {
+    const d = item.d, onBoard = mine && Object.values(mine).find(f => DinoBoard.describe(f.source, f.file).name === d.name);
+    const free = mine ? [...Array(18).keys()].map(i => i + 1).find(n => !mine[n]) : null;
+    const sel = el("select");
+    for (let n = 1; n <= 18; n++) { const f = mine && mine[n]; sel.append(el("option", {value: n, textContent: "light " + n + (f ? " (now " + DinoBoard.describe(f.source, f.file).name + ")" : mine ? " (empty)" : "")})); }
+    sel.value = onBoard ? onBoard.number : free || item.light || 1;
+    let colour = d.colour;
+    const body = el("div", {className: "body"}, el("p", {textContent: about(d.about)}),
+      el("div", {className: "row"}, el("a", {href: item.link, textContent: "Try it in the simulator"})));
+    if (DinoBoard.supported()) body.append(el("div", {className: "row"}, el("span", {className: "soft", textContent: "Put it on"}), sel,
+      el("span", {className: "soft", textContent: "coloured"}), swatches(COLOURS.includes(d.colour) ? d.colour : null, c => { colour = c; }),
+      el("button", {className: "go", textContent: "Put it on my dinosaur", disabled: busy, onclick: async () => {
+        const n = +sel.value;
+        if (!mine && !(await connect())) return;                                  // first use: connect and read, then send
+        const now = mine && mine[n];
+        if (now && DinoBoard.describe(now.source, now.file).name !== d.name && !confirm(`Light ${n} has ${DinoBoard.describe(now.source, now.file).name} on it. Replace it with ${d.name}?`)) return;
+        put(n, fileName(d.name), withColour(item.source, colour), d.name); }})));
+    box.append(el("details", {open: open.has(item.file)}, el("summary", {}, el("span", {className: "dot", style: "background:" + css(d.colour)}), el("span", {textContent: d.name}),
+      onBoard ? el("span", {className: "tag", textContent: "on light " + onBoard.number}) : null), body));
+    box.lastChild.dataset.file = item.file;
+  }
+  if (!catalogue.length) box.append(el("p", {className: "soft", textContent: "Loading…"}));
+}
+async function loadCatalogue() {
+  const get = async url => { const r = await fetch(url, {cache: "no-cache"}); if (!r.ok) throw new Error(url + ": " + r.status); return r; };
+  const one = async (dir, file, link, light) => { const source = await (await get(dir + file)).text(); return {file, source, link, light, d: DinoBoard.describe(source, file)}; };
+  const std = await (await get(STD + "index.json")).json(), lib = await (await get(LIB + "index.json")).json();
+  catalogue = (await Promise.all([...std.map(f => one(STD, f, "sim/?light=" + parseInt(f, 10), parseInt(f, 10))),
+                                  ...lib.map(f => one(LIB, f, "sim/?try=" + f.replace(/\.py$/, ""), null))])).sort((a, b) => a.d.name.localeCompare(b.d.name));
+  try { latest = await (await get(PROGRAM + "files.json")).json(); } catch (e) { latest = null; }
+  render();
+}
+
+// ---------- buttons ----------
+$("connect").onclick = connect;
+$("reread").onclick = connect;
+$("sound").onclick = () => work("Changing the sound…", async b => { await b.sound(!!info.quiet); info.quiet = !info.quiet; return info.quiet ? "Sound is off." : "Sound is on."; });
+async function driveMode(show) {
+  await work("Changing the mode…", async b => { await b.drive(show); await b.reset(); try { if (b.close) await b.close(); } catch (e) {} board = null; mine = info = null;
+    return show ? "The dinosaur is restarting in drive mode. In up to half a minute a drive called CIRCUITPY appears on this computer."
+                : "The dinosaur is restarting. Wait half a minute, then press “Connect to my dinosaur”."; });
+}
+$("showdrive").onclick = () => driveMode(true);
+$("hidedrive").onclick = $("normal").onclick = () => driveMode(false);
+$("update").onclick = () => work("Fetching the newest program…", async b => {
+  const files = await Promise.all(latest.files.map(async path => { const r = await fetch(PROGRAM + path, {cache: "no-cache"}); if (!r.ok) throw new Error(path + ": " + r.status);
+    return {path, bytes: new Uint8Array(await r.arrayBuffer())}; }));
+  await b.update(files, latest.version, (i, n, path) => say(`Updating the dinosaur: ${i} of ${n} (${path})…`));
+  info.version = latest.version;
+  return "The dinosaur's program is up to date, and it has restarted.";
 });
-for (const [id, on] of [["showdrive", true], ["hidedrive", false]]) $(id).addEventListener("click", async () => {
-  try { const b = await connected(); await b.drive(on); await b.restart(); $("drivenote").textContent = "Done. Unplug the board and plug it in again."; }
-  catch (e) { $("drivenote").textContent = e.code === "readonly" ? "The drive is showing now. To hide it, delete the file KEEP_USB_DRIVE from the CIRCUITPY drive yourself, then unplug and plug in." : "Could not: " + e.message; }
+$("setwifi").onclick = () => work("Sending the Wi-Fi details…", async b => {
+  const name = await b.wifi($("ssid").value.trim(), $("wifipass").value, $("hostname").value.trim()); $("wifipass").value = "";
+  return $("ssid").value.trim() ? `Done. When the eye shows blue for a moment the board is on the network: then open http://${name}.local on a phone on the same Wi-Fi.` : "Done. Wi-Fi is off.";
 });
+
+if (!DinoBoard.supported()) { $("nousb").style.display = ""; $("usb").style.display = "none"; }
+render();
+loadCatalogue().catch(e => { $("library").textContent = "Could not load the list: " + e.message; });
 </script>
 </body>
 </html>

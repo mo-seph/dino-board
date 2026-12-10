@@ -1,5 +1,5 @@
 """Magnet hunt: someone hides a magnet. Sweep the dinosaur about: the lights grow, turn red and tick
-faster as it gets near. Touch the snout, away from any magnet, to set "nothing here"."""
+faster as it gets near. Touch the tail, away from any magnet, to set "nothing here"."""
 import math
 
 NAME = "Magnet hunt"
@@ -13,7 +13,7 @@ def init(dino):
 
 def update(dino):
     my = dino.my
-    if my.rest is None or dino.snout.pressed:
+    if my.rest is None or dino.tail.pressed:
         my.rest = dino.magnet
     extra = abs(dino.magnet - my.rest)                               # microtesla more than the Earth's
     near = min(math.log(1 + extra / 5) / math.log(401), 1)           # 5 is faint, 2000 is touching

@@ -1,5 +1,5 @@
 """Jump height: hold the dinosaur and jump. The lights show how high you went, 2.5 cm for each light.
-The red light is your best. Hold the snout for two seconds to forget the best."""
+The red light is your best. Hold the tail for two seconds to forget the best."""
 NAME = "Jump height"
 COLOUR = "yellow"
 G = 9.81                         # metres per second per second
@@ -24,7 +24,7 @@ def update(dino):
         else:
             dino.beep(0.05)
     my.was_falling = dino.falling
-    if dino.snout.held > 2 and my.best > 0:
+    if dino.tail.held > 2 and my.best > 0:
         my.best = my.height = 0.0
         dino.saved["best"] = 0.0
         dino.tone(500, 0.2)

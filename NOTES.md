@@ -13,6 +13,25 @@ design work and are open to change.
 
 ## State
 
+2026-12-10 (later): THE CABLE IS THE MAIN ROUTE; Wi-Fi is parked as experimental. The website's behaviours
+page is rebuilt for someone who does not program: connect, see what is on each of the 18 lights, add any of
+the 38 behaviours to a chosen light in a chosen colour, take one off; switch the sound off; switch drive
+mode either way (now a byte in the chip's non-volatile memory, read by `boot.py`); update the board's own
+program. At the owner's word the snout is kept for the menu: only the three two-player games and Copy cat
+still use it. Tested against the stand-in and on the desktop; the browser path and the non-volatile memory
+calls have not run on a board.
+
+2026-12-10: WI-FI, FIRST VERSION, NOT YET ON A BOARD. The board serves its own page (`software/board/dino/net.py`,
+`page.html`): lights, descriptions, start / change / add / remove, and the library fetched from the website.
+Network name and password go into `settings.toml` from a box on the website's behaviours page, over the
+cable. Tested on a desktop with real web requests only. Open: does the board join (the calls are from
+memory), does a Wi-Fi burst reset it on a low cell, battery life with Wi-Fi on. The owner may yet prefer
+the cable alone. BEHAVIOUR LIBRARY: 30 candidates in `software/library/`, written by three Opus agents to
+my specs, each with a description and a test of its main job; all pass on the pretend board, none has run
+on a real one. The owner will choose the starting set. Host change: the sensors are read once before a
+behaviour's `init`, so it sees real values at power-on. The start-up eye is a plain glow (the stepped fade
+was dropped at the owner's word).
+
 2026-12-09: website can send a behaviour over the USB cable (`web/board.js`, Web Serial, raw REPL; simulator
 button "Send to my board"; `web/behaviours.html` lists behaviours with their descriptions and can read a
 connected board). Reading and writing checked on a board from a terminal (`tools/try_board.js`), with the drive hidden (`boot.py` now run on hardware: it hides the drive); the browser buttons untried. Details in `software/README.md`.

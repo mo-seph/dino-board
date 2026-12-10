@@ -8,8 +8,7 @@ import neopixel_write
 _held = []
 
 
-def on(level=1.0, red=6, green=14, blue=10):
-    """Light the eye; level 0 to 1. Called with rising levels as start-up goes on, so the eye fades up."""
+def on(red=6, green=14, blue=10):
     try:
         if not _held:
             rail = digitalio.DigitalInOut(microcontroller.pin.GPIO21)       # LED power
@@ -18,16 +17,9 @@ def on(level=1.0, red=6, green=14, blue=10):
             eye.switch_to_output(value=False)
             _held.extend((rail, eye))
             time.sleep(0.005)                                               # the rail takes about 2 ms to rise
-        g, r, b = (max(1, int(v * level)) for v in (green, red, blue))      # this LED takes green first
-        neopixel_write.neopixel_write(_held[1], bytes((g, r, b)))
+        neopixel_write.neopixel_write(_held[1], bytes((green, red, blue)))  # this LED takes green first
     except Exception as e:                                                  # never stop the board starting
         print("glow:", e)
-
-
-def fade(start, end, seconds=0.15, steps=8):
-    for i in range(steps + 1):
-        on(start + (end - start) * i / steps)
-        time.sleep(seconds / steps)
 
 
 def release():

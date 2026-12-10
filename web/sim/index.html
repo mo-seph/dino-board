@@ -308,8 +308,8 @@ $("send").addEventListener("click", async () => {
   } catch (e) {
     if (e.name === "NotFoundError") note("");                                          // the list was closed without choosing
     else if (e.code === "readonly") { try { await board.restart(); } catch (e2) {}
-      note(`The board is showing its <code>CIRCUITPY</code> drive to this computer, and while it does it cannot change its own files.
-        Either ${HOW_BY_HAND}; or, to let this button do it from now on, delete the file <code>KEEP_USB_DRIVE</code> from the drive and unplug and plug in the board.`); }
+      note(`The board is in drive mode (showing its <code>CIRCUITPY</code> drive to this computer), and while it is it cannot change its own files.
+        Either ${HOW_BY_HAND}; or open the <a href="../behaviours.html">behaviours page</a> and press <b>Put it back to normal</b>.`); }
     else { note("Could not send: " + String(e.message).replace(/[<&]/g, "")); if (board && board.close) board.close(); board = null; }
   }
   $("send").disabled = false;
@@ -358,8 +358,15 @@ def frame(now, inputs):
   for (let n = 1; n <= 18; n++) { const mine = store.get("dino-slot-" + n);
     if (mine !== null) { py.globals.set("_src", mine); py.runPython(`host.load_source(${n}, _src, host.slots[${n - 1}].file or "${String(n).padStart(2, "0")}_new.py")`); } }
   refresh();
-  const asked = parseInt(new URLSearchParams(location.search).get("light"), 10);
-  select(asked >= 1 && asked <= 18 ? asked : status.current || 1, asked >= 1 && asked <= 18);
+  const params = new URLSearchParams(location.search), tryName = (params.get("try") || "").replace(/[^a-z0-9_]/g, "");
+  if (tryName) {                                       // a behaviour from the library, put on a spare light for this visit only
+    const n = Math.min(Math.max(parseInt(params.get("light"), 10) || 9, 1), 18);
+    try { py.globals.set("_src", await text("../../software/library/" + tryName + ".py"));
+      py.runPython(`host.load_source(${n}, _src, "${String(n).padStart(2, "0")}_${tryName}.py"); host.select(${n})`); refresh(); select(n, false); }
+    catch (e) { console.error(e); }
+  }
+  const asked = tryName ? NaN : parseInt(params.get("light"), 10);
+  if (!tryName) select(asked >= 1 && asked <= 18 ? asked : status.current || 1, asked >= 1 && asked <= 18);
   let last = 0, shownState = "";
   function tick(ms) {
     requestAnimationFrame(tick);

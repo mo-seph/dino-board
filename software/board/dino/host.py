@@ -40,6 +40,7 @@ class Slot:
         self.file = None            # file name in the behaviours folder
         self.source = None
         self.name = None
+        self.about = ""             # what it says about itself: the text at the top of its file
         self.colour = "white"
         self.space = None           # the behaviour's own names: init, update, NAME ...
         self.error = None           # text of what went wrong, if anything did
@@ -88,6 +89,8 @@ class Host:
         self._save_check = 0.0
         self._clock = 0.0
         self._before_menu = 0.3
+        self.net = None             # a dino.net.Web, when the board is on Wi-Fi
+        self.quiet = False          # no sound at all: a setting kept by the hardware (hw.setting("quiet"))
 
     # ---- behaviours ----------------------------------------------------------------------------------
     def scan(self):
@@ -114,7 +117,7 @@ class Host:
         slot = self.slots[number - 1]
         slot.file = filename or slot.file or "%02d_behaviour.py" % number
         slot.source, slot.error, slot.line, slot.space = source, None, None, None
-        slot.name, slot.colour = slot.file[3:-3].replace("_", " "), "white"
+        slot.name, slot.colour, slot.about = slot.file[3:-3].replace("_", " "), "white", ""
         space = {"__name__": "behaviour_%02d" % number}
         try:
             exec(compile(source, slot.file, "exec"), space)
@@ -125,6 +128,7 @@ class Host:
                 slot.colour = space["COLOUR"]
             if "NAME" in space:
                 slot.name = str(space["NAME"])
+            slot.about = str(space.get("__doc__") or "").strip()
             slot.space = space
         except Exception as e:
             slot.error, slot.line = _error_text(e, slot.file)
@@ -139,12 +143,55 @@ class Host:
             self.current, self.running = None, False
         self.slots[number - 1] = Slot(number)
 
+    def _slot_files(self, number):
+        try:
+            return [f for f in os.listdir(self.behaviours_dir) if f.endswith(".py") and f[:2] == "%02d" % number]
+        except OSError:
+            return []
+
+    def install(self, number, source, name=None):
+        """New Python text for slot `number`, from the web page: keep it on the board if the board may
+        write its own files, and start it. Returns (kept, error): kept is False if it will be gone after
+        a restart; error is None or the text of what is wrong with it."""
+        name = "".join(c if c.isalpha() or c.isdigit() else "_" for c in str(name or "behaviour").lower())
+        name = name[:-3] if name.endswith("_py") else name
+        while name[:1].isdigit() or name[:1] == "_":
+            name = name[1:]
+        file = "%02d_%s.py" % (number, name[:24] or "behaviour")
+        kept = self.storage_ok
+        if kept:
+            try:
+                for old in self._slot_files(number):
+                    os.remove(self.behaviours_dir + "/" + old)
+                with open(self.behaviours_dir + "/" + file, "w") as f:
+                    f.write(source)
+            except OSError:
+                kept = False                         # a computer has the drive: run it from memory for now
+        slot = self.slots[number - 1]
+        slot.file = None
+        self.load_source(number, source, file)
+        self.select(number)
+        return kept, slot.error
+
+    def remove(self, number):
+        """Take the behaviour in slot `number` off the board. True if its file is gone."""
+        gone = True
+        try:
+            for old in self._slot_files(number):
+                os.remove(self.behaviours_dir + "/" + old)
+        except OSError:
+            gone = False
+        self.clear_slot(number)
+        return gone
+
     def select(self, number):
         """Start the behaviour in slot `number` (1 to 18)."""
         self._save()
         slot = self.slots[number - 1]
         self.current, self.menu = slot, False
         self.dino._reset()
+        self.hw.read(self.reading)                   # so that init() sees the real sensors, not stand-in values
+        self.dino._frame(self.reading, 0.001)        # (at power-on nothing has been read yet)
         self.dino.saved = self._load_saved(slot)
         self._saved_text = json.dumps(self.dino.saved)
         self.running = slot.space is not None
@@ -242,6 +289,8 @@ class Host:
         if not self.menu and not self.running:
             self._idle_frame()
         self._show()
+        if self.net is not None:
+            self.net.poll()
 
     def _menu_frame(self):
         d = self.dino
@@ -282,7 +331,7 @@ class Host:
         self._sound(("tone", 4000, seconds))
 
     def _sound(self, s):
-        if s is None:
+        if s is None or self.quiet:
             return
         if s[0] == "quiet" or s[2] <= 0:
             self.hw.quiet()
@@ -304,6 +353,8 @@ class Host:
     # ---- running for ever ------------------------------------------------------------------------------
     def start(self):
         """Load the behaviours and start the one that ran last, or the first there is."""
+        setting = getattr(self.hw, "setting", None)
+        self.quiet = bool(setting("quiet")) if setting is not None else False
         self.scan()
         number = self.remembered()
         if number is None or self.slots[number - 1].space is None:
@@ -328,6 +379,7 @@ class Host:
             "running": self.running,
             "menu": self.menu,
             "storage_ok": self.storage_ok,
-            "slots": [{"number": s.number, "file": s.file, "name": s.name, "colour": s.colour,
+            "quiet": self.quiet,
+            "slots": [{"number": s.number, "file": s.file, "name": s.name, "colour": s.colour, "about": s.about,
                        "loaded": s.space is not None, "error": s.error, "line": s.line} for s in self.slots],
         }

@@ -1,4 +1,4 @@
-"""Reaction timer: when the eye turns green, touch the snout as fast as you can."""
+"""Reaction timer: when the eye turns green, touch the tail as fast as you can."""
 import random
 
 NAME = "Reaction timer"
@@ -20,7 +20,7 @@ def init(dino):
 def update(dino):
     my = dino.my
     if my.state == "wait":
-        if dino.snout.pressed:                   # too early: start again
+        if dino.tail.pressed:                    # too early: start again
             dino.tone(300, 0.3)
             get_ready(dino)
         elif dino.time >= my.go_at:
@@ -28,7 +28,7 @@ def update(dino):
             dino.eye = "green"
             dino.beep()
     elif my.state == "go":
-        if dino.snout.pressed:
+        if dino.tail.pressed:
             took = dino.time - my.go_at
             best = dino.saved.get("best", FULL)
             if took < best:

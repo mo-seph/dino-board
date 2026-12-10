@@ -46,8 +46,10 @@ The rules, and why they exist:
 - **The LEDs keep their colours between calls.** Clear or redraw them if you want them to change.
 - **Do not start a beep on every call:** each new sound cuts off the last one. Start a sound when
   something happens.
-- **Holding the snout while sliding along the back is taken:** it opens the menu. The snout alone and
-  the slider alone are yours.
+- **Leave the snout alone.** Holding the snout while sliding along the back opens the menu, so the
+  snout is kept for choosing behaviours. Use the tail and the flippers for "start", "again" and the
+  like. Use `dino.snout` only if the idea truly needs a fourth pad or a pad at the head end (two
+  players at the two ends, say), and never make anyone hold the snout and touch the back together.
 - Keep it short: most behaviours need 20 to 60 lines.
 
 ## What `dino` gives you
@@ -184,7 +186,7 @@ def update(dino):
 Steps that follow one another, without waiting:
 
 ```python
-"""Reaction timer: when the eye turns green, touch the snout as fast as you can."""
+"""Reaction timer: when the eye turns green, touch the tail as fast as you can."""
 import random
 
 NAME = "Reaction timer"
@@ -206,7 +208,7 @@ def init(dino):
 def update(dino):
     my = dino.my
     if my.state == "wait":
-        if dino.snout.pressed:                   # too early: start again
+        if dino.tail.pressed:                    # too early: start again
             dino.tone(300, 0.3)
             get_ready(dino)
         elif dino.time >= my.go_at:
@@ -214,7 +216,7 @@ def update(dino):
             dino.eye = "green"
             dino.beep()
     elif my.state == "go":
-        if dino.snout.pressed:
+        if dino.tail.pressed:
             took = dino.time - my.go_at
             best = dino.saved.get("best", FULL)
             if took < best:
@@ -232,7 +234,7 @@ def update(dino):
 The slider, a countdown and a repeating beep:
 
 ```python
-"""Timer: slide along the back to pick 1 to 18 minutes, then touch the snout to start."""
+"""Timer: slide along the back to pick 1 to 18 minutes, then touch the tail to start."""
 NAME = "Timer"
 COLOUR = "blue"
 
@@ -250,20 +252,20 @@ def update(dino):
         dino.leds.fill("red" if dino.wave(0.5) > 0.5 else "off")
         if dino.every(0.5):
             dino.beep(0.2)
-        if dino.snout.pressed:
+        if dino.tail.pressed:
             my.alarm = 0
     elif my.left > 0:                            # counting down
         my.left -= dino.dt
         dino.leds.bar(my.left / (my.minutes * 60), "blue")
         if my.left <= 0:
             my.alarm = 10
-        elif dino.snout.pressed:                 # touch again to cancel
+        elif dino.tail.pressed:                  # touch again to cancel
             my.left = 0
     else:                                        # choosing
         if dino.slider.touched:
             my.minutes = dino.slider.led + 1
         dino.leds.bar(my.minutes / 18, "green")
-        if dino.snout.pressed:
+        if dino.tail.pressed:
             my.left = my.minutes * 60
             dino.beep()
 ```

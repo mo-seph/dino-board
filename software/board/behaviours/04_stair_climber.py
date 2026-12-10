@@ -1,4 +1,4 @@
-"""Stair climber: touch the snout at the bottom, then carry the dinosaur up. One more light for every
+"""Stair climber: touch the tail at the bottom, then carry the dinosaur up. One more light for every
 25 cm you climb. The eye turns blue if you go below where you started."""
 NAME = "Stair climber"
 COLOUR = "cyan"
@@ -11,7 +11,7 @@ def init(dino):
 
 def update(dino):
     my = dino.my
-    if dino.snout.pressed:                       # "here" is the bottom
+    if dino.tail.pressed:                        # "here" is the bottom
         dino.zero_height()
         my.smooth = 0.0
         dino.beep(0.05)

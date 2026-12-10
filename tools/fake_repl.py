@@ -3,6 +3,8 @@
 way the board does: ctrl-A gives the raw prompt; code then ctrl-D runs it and replies OK, output, ctrl-D,
 error, ctrl-D, '>'. Only as faithful as my reading of the protocol: the real test is a real board."""
 import contextlib, io, os, sys, traceback
+import types
+sys.modules["microcontroller"] = types.SimpleNamespace(nvm=bytearray(16), reset=lambda: sys.exit(0))
 out, space, code, raw = sys.stdout.buffer, {}, b"", False
 while True:
     c = os.read(0, 1)
@@ -18,7 +20,7 @@ while True:
         try:
             with contextlib.redirect_stdout(text):
                 exec(compile(code.decode().replace("\r", "\n"), "<stdin>", "exec"), space)
-        except ImportError:         # supervisor.reload(): the board would restart here
+        except (ImportError, SystemExit):   # supervisor.reload() or a reset: the board would restart here
             break
         except Exception:
             err = traceback.format_exc()

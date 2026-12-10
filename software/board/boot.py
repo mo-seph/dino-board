@@ -1,27 +1,33 @@
 """Runs once at power-on, before USB starts. Decides who may write to the board's files: a computer
-(the drive shows up on USB, and the board cannot save anything) or the board itself (no drive; scores
-are saved and behaviours can arrive over Wi-Fi).
+(the drive called CIRCUITPY shows up on USB, and the board cannot save anything) or the board itself (no
+drive; scores are saved and the website can put behaviours on it over the cable).
 
-The drive is shown if any of these is true:
-  - a file called KEEP_USB_DRIVE is on the board (it is, until the board has been proved on the bench)
-  - the snout is being touched as the board is switched on or plugged in
-  - anything at all goes wrong in here: never lock the owner out
+The choice is one byte in the chip's non-volatile memory, which the website sets over the cable
+(web/board.js, drive()): 1 = show the drive, 2 = hide it. If it has never been set, the drive is shown
+only if a file called KEEP_USB_DRIVE is on the board.
 
-NOT YET RUN ON HARDWARE."""
+Whatever the choice, the drive is shown if the snout is being touched as the board is switched on or
+plugged in, or if anything at all goes wrong in here: never lock the owner out."""
 import os
 
 try:
     import glow
-    glow.fade(0.0, 0.2)
+    glow.on()
 except Exception as e:
     print("boot.py glow:", e)
 
 show_drive = True
 try:
-    if "KEEP_USB_DRIVE" not in os.listdir("/"):
+    import microcontroller
+    choice = 0
+    try:
+        choice = microcontroller.nvm[0]
+    except Exception as e:
+        print("boot.py nvm:", e)
+    show_drive = choice == 1 or (choice != 2 and "KEEP_USB_DRIVE" in os.listdir("/"))
+    if not show_drive:
         import time
         import busio
-        import microcontroller
         import adafruit_mpr121
         i2c = busio.I2C(microcontroller.pin.GPIO42, microcontroller.pin.GPIO41, frequency=100000)
         touch = adafruit_mpr121.MPR121(i2c, address=0x5C)

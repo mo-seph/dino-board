@@ -51,11 +51,25 @@ def _finish(d, saved, number, name):
 def _move(d, path):
     _f.close()
     try:
+        os.mkdir(path[:path.rindex('/')])
+    except (OSError, ValueError):
+        pass
+    try:
         os.remove(path)
     except OSError:
         pass
     os.rename(d + '/_upload.tmp', path)
     print('DONE')
+def _cat(path):
+    try:
+        with open(path, 'rb') as f:
+            while True:
+                b = f.read(192)
+                if not b:
+                    break
+                print('D', binascii.b2a_base64(b).decode().strip())
+    except OSError:
+        pass
 def _remove(d, number):
     try:
         for o in os.listdir(d):
@@ -64,15 +78,36 @@ def _remove(d, number):
         print('DONE')
     except OSError as e:
         print('READONLY' if e.args and e.args[0] == 30 else 'ERROR %r' % (e,))
-def _drive(show):
+def _nvm(i, v=None):
+    import microcontroller
+    if v is not None:
+        microcontroller.nvm[i:i + 1] = bytes([v])
+    return microcontroller.nvm[i]
+def _info(d):
+    import json
+    w = True
     try:
-        if show:
-            open('/KEEP_USB_DRIVE', 'w').close()
-        else:
-            os.remove('/KEEP_USB_DRIVE')
+        open(d + '/_probe.tmp', 'w').close()
+        os.remove(d + '/_probe.tmp')
+    except OSError:
+        w = False
+    try:
+        drive, quiet = _nvm(0), _nvm(1) == 1
+    except Exception:
+        drive, quiet = None, None
+    v = ''
+    try:
+        with open('/version.txt') as f:
+            v = f.read().strip()
+    except OSError:
+        pass
+    print('I', json.dumps({'writable': w, 'drive': drive, 'quiet': quiet, 'version': v}))
+def _set(i, v):
+    try:
+        _nvm(i, v)
         print('DONE')
-    except OSError as e:
-        print('READONLY' if e.args and e.args[0] == 30 else 'DONE' if e.args and e.args[0] == 2 else 'ERROR %r' % (e,))
+    except Exception as e:
+        print('ERROR %r' % (e,))
 `;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -178,9 +213,56 @@ class DinoBoard {
     this._check(await this.exec(`_move(${JSON.stringify(this.dir)}, ${JSON.stringify(path)})`));
   }
 
+  // A file's text, or "" if it is not there.
+  async readFile(path) {
+    await this._help();
+    const parts = (await this.exec(`_cat(${JSON.stringify(path)})`)).split("\n").filter(l => l.startsWith("D ")).map(l => unb64(l.slice(2).trim()));
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0;
+    for (const p of parts) { all.set(p, at); at += p.length; }
+    return new TextDecoder().decode(all);
+  }
+  // Tell the board which Wi-Fi to join (kept in its settings.toml), and what to call itself on the
+  // network: its page is then http://<hostname>.local  An empty name turns Wi-Fi off.
+  async wifi(name, password, hostname) {
+    const q = v => '"' + String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+    const lines = (await this.readFile("/settings.toml")).split(/\r?\n/).filter(l => !/^\s*DINO_(WIFI_NAME|WIFI_PASSWORD|NAME)\s*=/.test(l));
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    if (name) lines.push("DINO_WIFI_NAME = " + q(name), "DINO_WIFI_PASSWORD = " + q(password || ""));
+    hostname = String(hostname || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24);
+    if (hostname) lines.push("DINO_NAME = " + q(hostname));
+    await this.writeFile("/settings.toml", lines.join("\n") + "\n");
+    return hostname || "dino";
+  }
+
   async remove(number) { await this._help(); this._check(await this.exec(`_remove(${JSON.stringify(this.dir)}, ${number})`)); }
-  // Show or hide the board's USB drive. Takes effect the next time the board is unplugged and plugged in (or RESET is pressed).
-  async drive(show) { await this._help(); this._check(await this.exec(`_drive(${show ? "True" : "False"})`)); }
+  // What state the board is in: {writable, drive, quiet, version}
+  //   writable: false while it shows its drive to the computer (it cannot change its own files then)
+  //   drive: the choice kept on the board for next time: 1 show, 2 hide, anything else = never chosen
+  //   quiet: true if its sound is switched off;  version: of the board's own program ("" if unknown)
+  async info() {
+    await this._help();
+    const line = (await this.exec(`_info(${JSON.stringify(this.dir)})`)).split("\n").find(l => l.startsWith("I "));
+    return JSON.parse(line.slice(2));
+  }
+  // Sound on or off. Kept on the board; takes effect when its program restarts (restart()).
+  async sound(on) { await this._help(); this._check(await this.exec(`_set(1, ${on ? 0 : 1})`)); }
+  // Show or hide the board's USB drive. Kept on the board; takes effect after reset() (or unplugging it).
+  // Works whichever state it is in now.
+  async drive(show) { await this._help(); this._check(await this.exec(`_set(0, ${show ? 1 : 2})`)); }
+  // Switch the board off and on again, as RESET does. It drops off USB and comes back after some seconds
+  // (up to half a minute): this connection is finished.
+  async reset() {
+    await this.stop();
+    await this._write("import microcontroller\rmicrocontroller.reset()\r\x04");
+    await sleep(300);
+    this._raw = false; this._helped = false; this.gone = true;
+  }
+  // Replace the board's own program: files is [{path: "dino/host.py", bytes: Uint8Array}], version a short string.
+  async update(files, version, progress) {
+    let n = 0;
+    for (const f of files) { if (progress) progress(++n, files.length, f.path); await this.writeFile("/" + f.path, f.bytes); }
+    await this.writeFile("/version.txt", version + "\n");
+  }
   _check(said) {
     said = said.trim();
     if (said === "READONLY") throw fail("readonly", "The board is showing its drive to the computer, so it cannot change its own files.");
@@ -200,7 +282,9 @@ class DinoBoard {
 DinoBoard.supported = () => typeof navigator !== "undefined" && "serial" in navigator;
 DinoBoard.connect = async function () {
   if (!DinoBoard.supported()) throw fail("unsupported", "This browser cannot talk to USB devices. Use Chrome or Edge on a computer.");
-  const port = await navigator.serial.requestPort({filters: [{usbVendorId: 0x303A}, {usbVendorId: 0x239A}]});   // Espressif, Adafruit
+  const ours = p => { const i = p.getInfo(); return i.usbVendorId === 0x303A || i.usbVendorId === 0x239A; };      // Espressif, Adafruit
+  // A board chosen on an earlier visit can be opened again without asking; otherwise the browser shows its list.
+  const port = (await navigator.serial.getPorts()).find(ours) || await navigator.serial.requestPort({filters: [{usbVendorId: 0x303A}, {usbVendorId: 0x239A}]});
   await port.open({baudRate: 115200});
   const writer = port.writable.getWriter(), reader = port.readable.getReader();
   const board = new DinoBoard(bytes => writer.write(bytes));

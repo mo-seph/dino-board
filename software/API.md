@@ -39,7 +39,10 @@ def update(dino):            # called about 30 times a second
   `update`.
 - If a behaviour raises an error, the host stops it, blinks its LED red and keeps the message for the
   web page.
-- Holding the snout and sliding along the back is the menu gesture. It belongs to the host.
+- Holding the snout and sliding along the back is the menu gesture. It belongs to the host. So that
+  the snout means "choose", a behaviour should not use `dino.snout` unless it truly needs a fourth pad
+  or one at the head end, and must never need the snout and the slider together. For "start" or
+  "again", use the tail or a flipper.
 
 ## Time and memory
 
@@ -85,7 +88,7 @@ Four pads and a slider, all on the picture side.
 
 | | |
 |---|---|
-| `dino.snout`, `dino.tail`, `dino.front_flipper`, `dino.rear_flipper` | The pads |
+| `dino.snout`, `dino.tail`, `dino.front_flipper`, `dino.rear_flipper` | The pads. The snout is kept for the menu: use it only when nothing else will do |
 | `dino.slider` | The strip along the back, under the LEDs |
 
 Every one of them has:

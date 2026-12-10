@@ -1,4 +1,4 @@
-"""Timer: slide along the back to pick 1 to 18 minutes, then touch the snout to start."""
+"""Timer: slide along the back to pick 1 to 18 minutes, then touch the tail to start."""
 NAME = "Timer"
 COLOUR = "blue"
 
@@ -16,19 +16,19 @@ def update(dino):
         dino.leds.fill("red" if dino.wave(0.5) > 0.5 else "off")
         if dino.every(0.5):
             dino.beep(0.2)
-        if dino.snout.pressed:
+        if dino.tail.pressed:
             my.alarm = 0
     elif my.left > 0:                            # counting down
         my.left -= dino.dt
         dino.leds.bar(my.left / (my.minutes * 60), "blue")
         if my.left <= 0:
             my.alarm = 10
-        elif dino.snout.pressed:                 # touch again to cancel
+        elif dino.tail.pressed:                  # touch again to cancel
             my.left = 0
     else:                                        # choosing
         if dino.slider.touched:
             my.minutes = dino.slider.led + 1
         dino.leds.bar(my.minutes / 18, "green")
-        if dino.snout.pressed:
+        if dino.tail.pressed:
             my.left = my.minutes * 60
             dino.beep()

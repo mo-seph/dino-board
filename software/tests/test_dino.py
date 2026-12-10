@@ -444,10 +444,10 @@ def test_led_current_is_limited(rig):
 
 @with_rig
 def test_sounds_stop_by_themselves(rig):
-    rig.host.load_source(9, "def update(dino):\n    if dino.snout.pressed:\n        dino.tone(880, 0.2)\n")
+    rig.host.load_source(9, "def update(dino):\n    if dino.tail.pressed:\n        dino.tone(880, 0.2)\n")
     rig.host.select(9)
     rig.frames(2)
-    rig.i.pads["snout"] = True
+    rig.i.pads["tail"] = True
     rig.frames(1)
     assert rig.hw.hz == 880
     rig.seconds(0.15)
@@ -529,7 +529,7 @@ def test_reaction_timer(rig):
     while rig.host.dino.time - go_at < 0.25:                       # a quarter of a second after "go"
         rig.frames(1)
     assert rig.hw.eye[1] > 0 and rig.hw.eye[0] == 0                # green: go
-    rig.i.pads["snout"] = True
+    rig.i.pads["tail"] = True
     rig.frames(1)
     best = rig.host.dino.saved["best"]
     assert 0.25 <= best < 0.33
@@ -545,14 +545,14 @@ def test_timer_counts_down_and_rings(rig):
     rig.i.slider_touched = False
     rig.frames(2)
     assert rig.lit() == 1
-    rig.tap("snout")
+    rig.tap("tail")
     assert rig.lit() == 18
     rig.seconds(30)
     assert 9 <= rig.lit() <= 10
     notes = len(rig.hw.notes)
     rig.seconds(32)
     assert len(rig.hw.notes) > notes + 2                           # ringing
-    rig.tap("snout")
+    rig.tap("tail")
     notes = len(rig.hw.notes)
     rig.seconds(2)
     assert len(rig.hw.notes) == notes and rig.lit() == 1           # stopped, back to choosing
@@ -570,6 +570,16 @@ def test_jump_height(rig):
     assert near(rig.host.dino.my.height, 0.196, 0.035)
     assert 7 <= rig.lit() <= 9                                     # 2.5 cm a light
     assert near(rig.host.dino.saved["best"], rig.host.dino.my.height)
+    rig.i.pads["tail"] = True                                      # a moment on the tail does not forget it ...
+    rig.seconds(1)
+    rig.i.pads["tail"] = False
+    rig.frames(1)
+    assert rig.host.dino.saved["best"] > 0.15
+    rig.i.pads["tail"] = True                                      # ... holding it two seconds does
+    rig.seconds(2.3)
+    rig.i.pads["tail"] = False
+    rig.frames(1)
+    assert rig.host.dino.saved["best"] == 0 and rig.lit() == 0
 
 
 @with_rig
@@ -577,7 +587,7 @@ def test_stair_climber(rig):
     rig.host.start()
     rig.host.select(4)
     rig.seconds(1)
-    rig.tap("snout")
+    rig.tap("tail")
     rig.i.pressure -= 0.24                                         # two metres up
     rig.seconds(4)
     assert 7 <= rig.lit() <= 9                                     # 25 cm a light
@@ -592,6 +602,9 @@ def test_magnet_hunt(rig):
     rig.i.mag = (20, -43, 600)                                     # a magnet close by
     rig.seconds(1)
     assert rig.lit() >= 12 and rig.hw.notes
+    rig.tap("tail")                                                # the tail: "nothing here" is here now
+    rig.seconds(1)
+    assert rig.lit() == 0
 
 
 @with_rig
@@ -756,3 +769,114 @@ def test_website_pages_point_at_real_things():
         assert os.path.exists(os.path.normpath(os.path.join(WEB, f))), f
     for target in re.findall(r'"\w+\.md": "([^"?]+)', docs_page):                 # where it sends links between them
         assert os.path.exists(os.path.join(WEB, target)), target
+
+
+# ---- the board's own web page (dino/net.py), with Python's sockets standing in for the board's --------
+def _web(rig):
+    import socket
+    from dino.net import Web
+    web = Web(rig.host, socket, port=0, page=os.path.join(SOFTWARE, "board", "dino", "page.html"), info={"hostname": "dino"}).open()
+    rig.host.net = web
+    return web, web.sock.getsockname()[1]
+
+
+def _ask(rig, port, path, body=None):
+    """One request from a browser's point of view, while the host keeps running its frames."""
+    import threading
+    import urllib.error
+    import urllib.request
+    got = {}
+
+    def go():
+        try:
+            data = None if body is None else body.encode("utf-8")
+            with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), data=data), timeout=5) as r:
+                got["code"], got["text"] = r.status, r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            got["code"], got["text"] = e.code, e.read().decode("utf-8")
+        except Exception as e:
+            got["code"], got["text"] = 0, repr(e)
+    t = threading.Thread(target=go)
+    t.start()
+    for _ in range(3000):
+        rig.frames(1)
+        if not t.is_alive():
+            break
+        import time
+        time.sleep(0.002)
+    t.join()
+    return got["code"], got["text"]
+
+
+@with_rig
+def test_web_page_lists_starts_adds_and_removes(rig):
+    rig.host.start()
+    web, port = _web(rig)
+    code, text = _ask(rig, port, "/")
+    assert code == 200 and "<title>Mosasauraboard</title>" in text and text.rstrip().endswith("</html>")
+    code, text = _ask(rig, port, "/api/status")
+    st = json.loads(text)
+    assert code == 200 and st["current"] == 1 and st["hostname"] == "dino" and 0 <= st["battery"] <= 1
+    assert st["slots"][2]["name"] == "Jump height" and "hold the dinosaur and jump" in st["slots"][2]["about"]
+    assert _ask(rig, port, "/api/source?n=1")[1] == open(os.path.join(BEHAVIOURS, "01_marble.py")).read()
+    assert json.loads(_ask(rig, port, "/api/select?n=3", "")[1]) == {"error": None} and rig.host.current.number == 3
+    new = '"""Snow: café ☃ falls."""\nNAME = "Snow"\nCOLOUR = "white"\n\ndef update(dino):\n    dino.leds.fill("blue")\n' + "# padding\n" * 400
+    code, text = _ask(rig, port, "/api/put?n=12&name=My%20Snow%21", new)
+    assert code == 200 and json.loads(text) == {"kept": True, "error": None, "file": "12_my_snow_.py"}
+    assert open(os.path.join(rig.behaviours, "12_my_snow_.py")).read() == new
+    assert rig.host.current.number == 12 and rig.host.running
+    rig.frames(2)
+    assert rig.hw.pixels[0][2] > 0
+    code, text = _ask(rig, port, "/api/put?n=12&name=Snow", "def update(dino):\n    oops(\n")       # a broken one replaces it
+    assert code == 200 and "SyntaxError" in json.loads(text)["error"]
+    assert sorted(f for f in os.listdir(rig.behaviours) if f.startswith("12")) == ["12_snow.py"]
+    assert json.loads(_ask(rig, port, "/api/remove?n=12", "")[1]) == {"gone": True}
+    assert not [f for f in os.listdir(rig.behaviours) if f.startswith("12")] and rig.host.slots[11].space is None
+    rig.new_host().start()                                           # after a restart the board has what the page left
+    assert [s.number for s in rig.host.slots if s.space is not None] == [1, 2, 3, 4, 5, 6, 7, 8]
+    web.close()
+
+
+@with_rig
+def test_web_page_refuses_nonsense_and_keeps_running(rig):
+    import socket
+    rig.host.start()
+    web, port = _web(rig)
+    assert _ask(rig, port, "/api/select?n=99", "")[0] == 400
+    assert _ask(rig, port, "/api/select?n=15", "")[0] == 400         # empty light
+    assert _ask(rig, port, "/api/put?n=2", "   ")[0] == 400
+    assert _ask(rig, port, "/api/put?n=2", "x" * 30000)[0] == 400
+    assert _ask(rig, port, "/nothing")[0] == 404
+    for junk in (b"", b"\x00\xff\xfe garbage\r\n\r\n", b"GET"):         # visitors who hang up or talk rubbish
+        c = socket.create_connection(("127.0.0.1", port))
+        c.sendall(junk)
+        c.close()
+        rig.frames(40)
+    assert rig.host.running and rig.host.current.number == 1
+    assert _ask(rig, port, "/api/status")[0] == 200
+    assert rig.host.slots[1].name == "Reaction timer"                 # the refused puts changed nothing
+    web.close()
+
+
+@with_rig
+def test_web_page_put_on_a_read_only_board_still_runs_it(rig):
+    rig.host.start()
+    web, port = _web(rig)
+    os.chmod(rig.behaviours, 0o500)
+    try:
+        r = json.loads(_ask(rig, port, "/api/put?n=9&name=temp", 'NAME = "Temp"\ndef update(dino):\n    pass\n')[1])
+        assert r["kept"] is False and r["error"] is None and rig.host.current.name == "Temp"
+    finally:
+        os.chmod(rig.behaviours, 0o700)
+    web.close()
+
+
+@with_rig
+def test_init_sees_real_sensor_values_at_power_on(rig):
+    rig.i.temperature, rig.i.lux, rig.i.pressure = 31.5, 3.0, 990.0
+    rig.host.load_source(9, "def init(dino):\n    dino.my.t, dino.my.lux, dino.my.p = dino.temperature, dino.lux, dino.pressure\n    dino.zero_height()\ndef update(dino):\n    pass\n", "09_x.py")
+    rig.host.select(9)
+    my = rig.host.dino.my
+    assert (my.t, my.lux, my.p) == (31.5, 3.0, 990.0)
+    rig.frames(3)
+    assert abs(rig.host.dino.height) < 0.01

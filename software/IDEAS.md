@@ -49,9 +49,9 @@ Science and games:
 | Behaviour | What you do | What it does | What it's about |
 |---|---|---|---|
 | Marble | Tip it one way and the other | A marble of light rolls along its back, picks up speed, bounces off the ends | Gravity, speed, friction |
-| Reaction timer | Wait for the eye to turn green, then touch the snout | The lights show how long you took; it remembers your best | How fast nerves are |
+| Reaction timer | Wait for the eye to turn green, then touch the tail | The lights show how long you took; it remembers your best | How fast nerves are |
 | Jump height | Hold it and jump | It times how long you were in the air and shows the height | Free fall: height from time |
-| Stair climber | Touch the snout at the bottom, carry it up | One more light for every 25 cm you climb | Air pressure falls as you go up |
+| Stair climber | Touch the tail at the bottom, carry it up | One more light for every 25 cm you climb | Air pressure falls as you go up |
 | Magnet hunt | Someone hides a magnet; sweep the board about | The lights grow and turn red as you get close | Magnetic fields, and how fast they fade with distance |
 | Colour mixer | Hold the flippers and tail, in any combination | Each adds red, green or blue; the back shows the mix | How screens make every colour from three |
 
@@ -59,7 +59,7 @@ Useful things:
 
 | Behaviour | What you do | What it does |
 |---|---|---|
-| Timer | Slide to choose 1 to 18 minutes, touch the snout | The lights count down, then it flashes and beeps |
+| Timer | Slide to choose 1 to 18 minutes, touch the tail | The lights count down, then it flashes and beeps |
 | Weather tail | Glance at it | The back shows the temperature as a bar from blue to red; touch a flipper for humidity; the eye shows whether the pressure is rising (fine weather) or falling |
 
 ## Sending in an idea

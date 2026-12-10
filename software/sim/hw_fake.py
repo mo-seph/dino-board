@@ -16,6 +16,7 @@ class FakeHardware:
         self.hz = 0                     # the note sounding now; 0 = silence
         self.notes = []                 # every note started: (clock, hz)
         self.frames = 0
+        self.settings = {}              # what the real board keeps in its non-volatile memory: {"quiet": True}
 
     # ---- what the host calls ----
     def now(self):
@@ -35,6 +36,9 @@ class FakeHardware:
         reading.accel, reading.spin, reading.mag = i.accel, i.spin, i.mag
         reading.temperature, reading.humidity, reading.pressure, reading.lux = i.temperature, i.humidity, i.pressure, i.lux
         reading.battery, reading.plugged_in, reading.tapped = i.battery, i.plugged_in, i.tapped
+
+    def setting(self, name):
+        return self.settings.get(name)
 
     def show(self, pixels, eye):
         self.pixels, self.eye = pixels, eye

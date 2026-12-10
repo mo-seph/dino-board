@@ -1,0 +1,17 @@
+{
+ "version": "cc5c2768c7",
+ "files": [
+  "boot.py",
+  "code.py",
+  "glow.py",
+  "dino/__init__.py",
+  "dino/colour.py",
+  "dino/core.py",
+  "dino/host.py",
+  "dino/hw_board.py",
+  "dino/leds.py",
+  "dino/net.py",
+  "dino/page.html",
+  "dino/touch.py"
+ ]
+}

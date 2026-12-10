@@ -3,6 +3,7 @@
 //   node tools/try_board.js /dev/cu.usbmodemXXXX list
 //   node tools/try_board.js /dev/cu.usbmodemXXXX put 9 path/to/09_name.py
 //   node tools/try_board.js /dev/cu.usbmodemXXXX file software/board/code.py /code.py
+//   node tools/try_board.js /dev/cu.usbmodemXXXX sync          (the board's own program, not the behaviours)
 //   node tools/try_board.js /dev/cu.usbmodemXXXX drive show|hide
 // The board's program is stopped and started again. Close any serial terminal first.
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
@@ -26,6 +27,10 @@ const pump = setInterval(() => { for (;;) { let n = 0; try { n = fs.readSync(fd,
     console.log("wrote", await board.put(+args[0], path.basename(args[1]), fs.readFileSync(args[1], "utf8")));
   } else if (what === "file") {                          // file <local> </path/on/board> [more pairs]
     for (let i = 0; i < args.length; i += 2) { await board.writeFile(args[i + 1], fs.readFileSync(args[i])); console.log("wrote", args[i + 1]); }
+  } else if (what === "sync") {                          // the board's own program: everything in software/board but the behaviours
+    const from = path.join(__dirname, "..", "software", "board");
+    const files = ["boot.py", "code.py", "glow.py", ...fs.readdirSync(path.join(from, "dino")).filter(f => /\.(py|html)$/.test(f)).map(f => "dino/" + f)];
+    for (const f of files) { await board.writeFile("/" + f, fs.readFileSync(path.join(from, f))); console.log("wrote /" + f); }
   } else if (what === "drive") { await board.drive(args[0] === "show"); console.log("done: takes effect when the board is next plugged in or reset");
   } else throw new Error("unknown command " + what);
 })().catch(e => { console.error("FAILED" + (e.code ? " (" + e.code + ")" : "") + ": " + e.message); process.exitCode = 1; })
