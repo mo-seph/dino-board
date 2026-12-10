@@ -351,11 +351,29 @@ class Host:
                      tuple(int(v * k) for v in d._eye))
 
     # ---- running for ever ------------------------------------------------------------------------------
-    def start(self):
+    def welcome(self, seconds=0.6):
+        """A rainbow runs along the back and fades: the board is loaded and about to start."""
+        frames = max(int(seconds * FPS), 2)
+        for f in range(frames):
+            t = f / (frames - 1.0)                                   # 0 at the first frame, 1 at the last
+            front = min(t / 0.55, 1.0) * SLOTS                       # how far along the back it has run
+            fade = min((1.0 - t) / 0.35, 1.0)                        # full, then down to dark at the end
+            pixels = []
+            for i in range(SLOTS):
+                edge = min(max(front - i, 0.0), 1.0)                 # the leading light comes up softly
+                r, g, b = colour.hsv(i / float(SLOTS) - t * 0.4, 1.0, 0.3 * edge * fade)
+                pixels.append((int(r), int(g), int(b)))
+            k = 0.3 * fade
+            self.hw.show(pixels, (int(120 * k), int(255 * k), int(180 * k)))
+            self.hw.sleep(1.0 / FPS)
+
+    def start(self, welcome=False):
         """Load the behaviours and start the one that ran last, or the first there is."""
         setting = getattr(self.hw, "setting", None)
         self.quiet = bool(setting("quiet")) if setting is not None else False
         self.scan()
+        if welcome:
+            self.welcome()
         number = self.remembered()
         if number is None or self.slots[number - 1].space is None:
             loaded = [s.number for s in self.slots if s.space is not None]
@@ -364,7 +382,7 @@ class Host:
             self.select(number)
 
     def run(self):
-        self.start()
+        self.start(welcome=True)
         while True:
             began = self.hw.now()
             self.step()

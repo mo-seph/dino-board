@@ -37,3 +37,30 @@ def test_board_file_list_is_up_to_date():
     assert "dino/host.py" in listed["files"] and "boot.py" in listed["files"] and len(listed["version"]) == 10
     for f in listed["files"]:
         assert os.path.exists(os.path.join(SOFTWARE, "board", f)), f
+
+
+@with_rig
+def test_welcome_rainbow_is_short_colourful_and_ends_dark(rig):
+    seen, show = [], rig.hw.show
+
+    def watch(pixels, eye):
+        seen.append((list(pixels), eye))
+        show(pixels, eye)
+    rig.hw.show = watch
+    began = rig.hw.now()
+    rig.host.welcome()
+    assert 0.4 <= rig.hw.now() - began <= 0.8
+    fullest = max(seen, key=lambda s: sum(sum(p) for p in s[0]))[0]
+    assert all(any(p) for p in fullest)                                  # every light is on at its fullest
+    assert len(set(max(range(3), key=lambda c: p[c]) for p in fullest)) == 3     # red, green and blue all lead somewhere
+    assert max(max(p) for s in seen for p in s[0]) <= 80                 # gentle: under a third of full
+    assert sum(sum(p) for p in fullest) * 0.02 / 255 < 0.5               # well inside what the LED rail can give
+    assert not any(any(p) for p in seen[-1][0]) and not any(seen[-1][1])  # and it ends dark
+    lit = [sum(1 for p in s[0] if any(p)) for s in seen[:8]]
+    assert lit == sorted(lit) and lit[0] < lit[-1]                       # it runs along the back, not all at once
+
+
+@with_rig
+def test_welcome_only_when_asked_for(rig):
+    rig.host.start()
+    assert rig.hw.now() < 0.01                                           # tests and the simulator start at once
