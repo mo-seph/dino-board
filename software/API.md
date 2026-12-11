@@ -184,11 +184,11 @@ Not in the first version. Named here so behaviours can be written with them in m
   each frame may be slower. Timing in a behaviour is only as fine as one frame.
 - **LED numbers.** Code counts 0 to 17 and the board is printed 1 to 18. The alternative is to count
   from 1 in code too, which is friendlier to people and odd to every model and programmer.
-- **Compass with the LEDs lit.** LED current makes its own magnetic field. The host may have to read
-  the compass in dim moments, or `dino.heading` will wander when the lights are bright.
+- **Compass with the LEDs lit.** Answered 2026-12-11: LED current shifts the compass by up to 11
+  microtesla; the board measures how much light it is sending and takes the shift off (0.3 left).
 - **Compass directions.** Which way round the chip's three axes go was measured on 2026-12-11 against
-  the gyroscope; that heading 0 is north (not south) rests on the field pointing down, north of the
-  equator, and has not been checked against a real compass.
+  the gyroscope; that heading 0 is north (not south) rested on the field pointing down, north of the
+  equator; the owner checked it on a board on 2026-12-11 and it is right.
 - **`dino.height`.** The sensor's maker claims resolution of a few centimetres; what it does in a
   draughty room is not known.
 - **`dino.tapped`.** Its threshold has only been tuned in the simulator. (`dino.falling` was tuned on a

@@ -55,6 +55,12 @@ back lights as directions are covered, the result is kept in `saved/_host.json`.
 recording through a pretend board (finishes after 13.5 s of rolling, within 3 uT of the whole-recording
 fit); on the real board lying still it runs and reports "not turned", and the old installed program gets
 "update first". NOT CHECKED: a real board actually being rolled through it, and the button in a browser.
+CONFIRMED BY THE OWNER on a board with the new program (same day): the Compass behaviour shows north
+correctly, so `MAG_SIGN` and the north-not-south assumption stand (the "CHECK" beside it in `hw_board.py`
+is answered; the comment is left until that file next changes, so boards are not asked to update for it).
+The owner thinks it also works picture side down; the core's tilt test covers that (rolled 180 degrees).
+Compass behaviour: the eye now lights and it beeps on east, south and west too (their own colours, a
+lower note than north's). Tested on the desktop only.
 
 2026-12-11: CASE, THIRD VERSION, from the owner's prints of the second: cell holders with buttresses (they
 snapped off), wider screw bosses flared into the roof, the eye's thin wall remade without slivers, and the

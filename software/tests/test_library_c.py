@@ -165,16 +165,43 @@ def test_library_compass():
         assert px()[0][0] > 0 and px()[0][1] == 0                     # red at the head end,
         assert px()[17][0] > 0 and px()[17][1] > 0                    # yellow at the tail end,
         assert sum(px()[8]) + sum(px()[9]) <= 2                       # and next to nothing between them
+        is_ = {"yellow": lambda r, g, b: r > 0 and g > 0 and b == 0, "blue": lambda r, g, b: b > r and b > g,
+               "purple": lambda r, g, b: r > 0 and b > 0 and g == 0, "red": lambda r, g, b: r > 0 and g == 0 and b == 0}
         for degrees, colour in ((90, "yellow"), (180, "blue"), (270, "purple"), (335, "red")):
+            n = len(rig.hw.notes)
             facing(rig, degrees)
             rig.seconds(2)
             r, g, b = px()[8] if degrees != 335 else px()[17]         # 335: north has come back in at the tail end
-            assert {"yellow": r > 0 and g > 0 and b == 0, "blue": b > 0 and r == 0, "purple": r > 0 and b > 0 and g == 0,
-                    "red": r > 0 and g == 0 and b == 0}[colour], (degrees, px()[8])
-        assert len(rig.hw.notes) == 1                                 # silent away from north
+            assert is_[colour](r, g, b), (degrees, px()[8])
+            if degrees == 335:
+                assert rig.hw.eye == (0, 0, 0) and len(rig.hw.notes) == n     # between the points: dark eye, silent
+            else:
+                assert is_[colour](*rig.hw.eye), (degrees, rig.hw.eye)        # on east, south, west: the eye in its colour
+                assert [hz for _, hz in rig.hw.notes[n:]] == [2200]           # and one lower beep on getting there
+        facing(rig, 93)
+        rig.seconds(2)
+        n = len(rig.hw.notes)
+        for wobble in (97, 92, 98, 91, 97.5, 93):                     # hovering at the edge of east: no chatter
+            facing(rig, wobble)
+            rig.seconds(0.6)
+        assert len(rig.hw.notes) == n and is_["yellow"](*rig.hw.eye)
+        facing(rig, 0)
+        rig.seconds(2)
+        assert [hz for _, hz in rig.hw.notes[-1:]] == [3000]          # north keeps the higher note
+        rig.i.accel = (0.0, 0.0, -1.0)                                # turned over, picture side down, nose still north
+        rig.i.mag = (20.0, 0.0, 43.0)
+        rig.seconds(2)
+        assert rig.hw.eye[1] > 0 and brightest(rig) in (8, 9)         # still north
+        rig.i.mag = (0.0, 20.0, 43.0)                                 # a quarter turn to the right, seen from above: east.
+        # (Upside down the back is on the other side of the nose, so north is now along +y, not -y.)
+        rig.seconds(2)
+        assert is_["yellow"](*rig.hw.eye) and is_["yellow"](*px()[8])
+        facing(rig, 0)
+        rig.seconds(2)
+        n = len(rig.hw.notes)
         facing(rig, 0, nose_up=30)                                    # tipped up a good way: it still knows north
         rig.seconds(2)
-        assert rig.hw.eye[1] > 0 and brightest(rig) in (8, 9)
+        assert rig.hw.eye[1] > 0 and brightest(rig) in (8, 9) and len(rig.hw.notes) == n
         rig.i.accel = (1.0, 0.0, 0.0)                                 # stood on its tail, nose up: it points nowhere
         rig.seconds(1.5)
         assert lit(rig) == 0 and rig.hw.eye[0] > rig.hw.eye[2]        # dark, with a dim orange eye
