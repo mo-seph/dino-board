@@ -1,13 +1,14 @@
 """Egg and spoon: lay the dinosaur flat on your hand, picture up, and touch the tail to start. Walk
 about without dropping the egg: it rolls when you tip, and cracks if it reaches an end, if you jolt
-it or tip it over. The longer you last the wobblier it gets. Then the lights show how long you
-lasted, one light for 5 seconds; the white light is your best. Touch the tail to go again."""
+it or tip it over. It soon gets wobbly, and the egg starts to wander by itself. Then the lights show
+how long you lasted, one light for 3 seconds; the white light is your best. Touch the tail to go again."""
 import random
 
 NAME = "Egg and spoon"
 COLOUR = "pink"
 EGG = (255, 225, 170)
-PER_LIGHT = 5.0                  # seconds shown by each light of the result
+PER_LIGHT = 3.0                  # seconds shown by each light of the result
+HARDER = 8.0                     # seconds for it to get as lively again as it was at the start
 
 
 def ready(dino):
@@ -40,6 +41,7 @@ def update(dino):
         dino.eye = "off"
         if dino.tail.pressed:
             my.state, my.start, my.tipped = "walk", dino.time, 0.0
+            my.push, my.push_until = 0.0, 0.0
             my.next_tick = dino.time + PER_LIGHT
             dino.beep(0.05)
         return
@@ -58,9 +60,11 @@ def update(dino):
         return
     # walking
     t = dino.time - my.start
-    twitch = 1.0 + t / 30.0                          # twice as lively after half a minute
-    my.speed += dino.accel.x * 2.0 * twitch * dino.dt
-    my.speed += random.uniform(-1, 1) * 0.15 * twitch * dino.dt    # the egg wobbles by itself
+    twitch = 1.0 + t / HARDER                        # twice as lively after 8 seconds, three times after 16
+    if dino.time >= my.push_until:                   # the egg leans one way for a moment, then another
+        my.push = random.uniform(-1, 1) * 0.025 * (twitch - 1.0)
+        my.push_until = dino.time + random.uniform(0.4, 1.0)
+    my.speed += (dino.accel.x + my.push) * 2.0 * twitch * dino.dt
     my.speed *= 0.97
     my.pos += my.speed * dino.dt
     my.tipped = my.tipped + dino.dt if dino.accel.z < 0.5 else 0.0
@@ -68,7 +72,7 @@ def update(dino):
     if my.pos <= 0 or my.pos >= 1 or jolt or my.tipped > 0.3:
         crack(dino)
         return
-    if dino.time >= my.next_tick:                    # a tick for every 5 seconds survived
+    if dino.time >= my.next_tick:                    # a tick for every light earned
         my.next_tick += PER_LIGHT
         dino.tone(3000, 0.02)
     dino.leds.clear()

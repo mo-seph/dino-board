@@ -13,6 +13,54 @@ design work and are open to change.
 
 ## State
 
+2026-12-11 (later): BEHAVIOURS TUNED FROM THE OWNER'S FIRST PLAY, AND THE SENSORS BEHIND THEM MEASURED on a
+board over USB (a 25 s recording of it being rolled about, then jumps; kept as `software/tests/data/`).
+Found, and fixed in `software/board/dino/`:
+- COMPASS was never calibrated and one axis was backwards. The chip's offset on that board was (28.5, 26.2,
+  -2.5) uT in its own units against an Earth field of 46.9 uT (sphere fit, 1.7 uT rms left), so the
+  uncalibrated reading swung between 17 and 84 uT and "heading" was mostly the offset. Signs, from how the
+  field turned against the gyroscope (0.917 correlation for one pattern): the chip's +X is towards the tail,
+  +Y towards the back, +Z into the board; register 29h reads 0 (the datasheet's example writes 6, unexplained).
+  That the field points down rather than up is ASSUMED from being north of the equator: one check against a
+  real compass is still owed (lying picture up, heading 0 should be nose north). Now: the core fits the
+  offset as the board is turned (about ten seconds of rolling), the host keeps it, the heading is corrected
+  for tilt, and `dino.field` gives the field itself.
+- The same board, lying the same way up some hours later, read 78 uT away from that offset (the upright
+  part of the field near 0 where it had been 40). Something magnetic was near it then or now (a magnet, a
+  laptop, cells in the holder, the case screws: not known which). The fit will follow whatever moves with
+  the board; nothing can correct for the table it lies on. OPEN: ask what changed.
+- LED CURRENT shifts the compass: up to 11 uT with the back at its brightest, the tail's LEDs counting about
+  three times the head's, the three colours alike, the eye nothing. Measured per LED; a two-number model
+  per axis (`LED_FIELD`) leaves 0.3 uT on six patterns, checked on the board.
+- FREE FALL ended at the first reading over 0.35 g, and real jumps wobble: it timed 0.07 to 0.17 s for jumps
+  of 0.23 to 0.47 s, hence "always two lights". New rule in the core (starts under 0.5 g for 0.05 s; ends at
+  1.3 g, or 0.1 s over 0.75 g).
+- LIGHT SENSOR works. It is on the parts side at the nose, so lying picture up it faces the table (2 to 3
+  counts in a dim room at gain 1). Gains tried: 1, 8, 48, 96 gave (2,1), (16,11), (74,66), (140,137) counts.
+  The board code now changes gain by itself (1, 8, 96). New behaviour "Light meter" to see it working.
+- Frame time: reading the sensors 7.5 ms, with the LEDs 10.9 ms; the behaviours changed today take 11 to 22 ms
+  a frame on the board, so 30 a second holds. Gyroscope at rest reads about (1.5, -4.0, 1.3) deg/s.
+Behaviours: eleven changed to the owner's notes and seven experiments added (light meter, pendulum, G-force
+meter, heat recorder, earthquake detector, angle finder, step counter): 37 in the library. Magnet hunt
+could not be made to favour the nose (the sensor is in the tail and reads strength only): it now ignores
+the false readings that turning used to give, grows its bar from the tail, and "nothing here" moved from
+the tail pad to the front flipper. Simulator: marks a changed behaviour, and sends to a chosen light and
+colour like the behaviours page. CHECKED: 99 desktop tests; the new library, host and every changed or
+new behaviour run on the real board from memory without error. NOT CHECKED: any of it by hand on the board
+(installed firmware is still the old one), north against a real compass, the browser pages in a browser.
+The 78 uT reading above: the owner had a box of magnets beside the board for Magnet hunt. Not a fault.
+COMPASS SET-UP ON THE WEBSITE (same day, the owner's request): every board needs its own offset, so the
+behaviours page has "Set up the compass" (`board.compass()` in `web/board.js`): roll the board about, the
+back lights as directions are covered, the result is kept in `saved/_host.json`. Checked: against the
+recording through a pretend board (finishes after 13.5 s of rolling, within 3 uT of the whole-recording
+fit); on the real board lying still it runs and reports "not turned", and the old installed program gets
+"update first". NOT CHECKED: a real board actually being rolled through it, and the button in a browser.
+
+2026-12-11: CASE, THIRD VERSION, from the owner's prints of the second: cell holders with buttresses (they
+snapped off), wider screw bosses flared into the roof, the eye's thin wall remade without slivers, and the
+case also written as three parts (body, eye, LED strip) in one 3MF for three colours. Fit check passes;
+not printed, and the 3MF not opened in a slicer. Details in `case/README.md`.
+
 2026-12-10 (evening): FIRST USE OF THE BEHAVIOURS PAGE ON THE BOARD, by the owner: connecting, updating
 the board's program and putting behaviours on lights all worked, but the board went dark after each
 change. Cause: `board.js` asked for the restart from the raw prompt, and CircuitPython 11 then comes back
@@ -839,8 +887,10 @@ I2C addresses (one bus, 2.2k pull-ups, use 100 kHz unless measured):
 - At start-up clock SCL nine times, then soft-reset every sensor: after a brown-out the module resets but
   the sensors keep their state.
 - Buzzer: PWM at 4 kHz, 50 %. Never leave GPIO4 high: 53 mA flows through R35 and R37 for as long as it is.
-- Compass: read it with the LEDs dark or dim (LED current makes its own field); it needs a
-  figure-of-eight calibration; keep steel away (see "For the case"). Put it in suspend before sleep; it
+- Compass: MEASURED 2026-12-11 (see State): its offset is as big as the Earth's field, so nothing works
+  until it is taken off; `dino/core.py` (`Compass`) works it out as the board is turned and the host keeps
+  it in `saved/_host.json`. The LEDs' current adds up to 11 uT; `hw_board.py` (`LED_FIELD`) takes that off
+  to within 0.4 uT. Keep steel away (see "For the case"). Put it in suspend before sleep; it
   still draws 22 uA.
 - Motion sensor: for wake-on-movement leave the accelerometer in 12.5 Hz low-power mode (9 uA) with the
   gyroscope off; otherwise power it down (3 uA). Axes with the board lying parts side up: see the ground truth.

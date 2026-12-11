@@ -39,10 +39,26 @@ LED_ORDER = (1, 0, 2)           # SK6812: green, red, blue. CHECK: if red and gr
 # LSM6DS3TR-C: its +X is towards the nose, +Y towards the back, +Z out of the parts side.
 ACCEL_SIGN = (1, 1, -1)         # CHECK: nose up must give accel.x near +1; picture side up, accel.z near +1
 SPIN_SIGN = (1, 1, 1)           # CHECK: spin.z positive when turned clockwise, looking at the picture
-# QMC5883P: its +X is towards the tail, +Y towards the belly, +Z out of the parts side (datasheet; a
-# register can flip signs).
-MAG_SIGN = (-1, -1, -1)         # CHECK against a real compass: lying picture side up, heading 0 = nose north
-MAG_TO_UT = 100.0               # the library's .magnetic is in gauss, whatever its docstring says. CHECK
+# QMC5883P: measured on a board on 2026-12-11, by rolling it about and comparing how the field turned
+# with what the gyroscope said (software/tests/data/tumble.txt): its +X is towards the tail, +Y towards
+# the back and +Z into the board. That is the datasheet's drawing with Y and Z the other way round; the
+# chip's register 29h ("define the sign for X Y and Z axis", not explained further) reads 0, and the
+# datasheet's example writes 6 to it. The measurement fixes the three signs against each other; that the
+# field points down, not up, was taken from being north of the equator.
+# CHECK against a real compass: lying picture side up, heading 0 = nose north.
+MAG_SIGN = (-1, 1, 1)
+MAG_TO_UT = 100.0               # the library's .magnetic is in gauss, whatever its docstring says: the Earth's
+                                # field came out at 46.9 uT on 2026-12-11, which is right for northern Europe
+# The compass chip's own offset on that board, in the dinosaur's axes, microtesla: where the host starts
+# from on a board that has not worked out its own (dino/core.py, Compass).
+MAG_CENTRE = (-28.5, 26.2, -2.5)
+# The current in the 18 LEDs makes a field of its own at the compass: measured on 2026-12-11, up to 11 uT
+# with the back at its brightest (the Earth's level part is about 20). For each of the chip's axes it is
+# near enough (to 0.4 uT) A x (the sum of every LED's red + green + blue as sent, 0 to 255 each)
+# + B x (the same sum with each LED counted by its number, 0 at the head): the tail's LEDs are nearer.
+# The eye's is too small to measure. read() takes it off.
+LED_FIELD = ((0.0, 0.0), (-5.85e-4, -6.03e-5), (-5.12e-4, -1.26e-4))
+LIGHT_GAINS = (1, 8, 96)        # the light sensor's gains used, least sensitive first
 
 VBAT_EMPTY, VBAT_FULL = 3.5, 4.15       # volts: the notes say sleep at about 3.5
 G = 9.80665
@@ -102,6 +118,9 @@ class Board:
         self._filtered, self._baseline = bytearray(SPINE * 2), bytearray(SPINE)
         self._slider_pos = 0.5
         self._pressure = None
+        self.compass_start = MAG_CENTRE
+        self._lit = (0, 0)
+        self._gain, self._lux_last, self._lux_skip = 0, 0.0, 0
 
     def _start(self, name, fn):
         try:
@@ -152,7 +171,7 @@ class Board:
         from adafruit_ltr329_ltr303 import LTR303
         time.sleep(0.1)                                                       # 100 ms after power-up (NOTES.md)
         self.light = LTR303(self.i2c)                                         # 0x29
-        self.light.als_gain = 1
+        self.light.als_gain = LIGHT_GAINS[0]
         self.light.integration_time = 100
         self.light.measurement_rate = 200
 
@@ -181,7 +200,8 @@ class Board:
         try:
             if self._turn % 3 == 0 and self.compass is not None:              # ten times a second
                 m = self.compass.magnetic
-                r.mag = tuple(m[i] * MAG_TO_UT * MAG_SIGN[i] for i in range(3))
+                s0, s1 = self._lit                                            # less the LEDs' own field
+                r.mag = tuple((m[i] * MAG_TO_UT - LED_FIELD[i][0] * s0 - LED_FIELD[i][1] * s1) * MAG_SIGN[i] for i in range(3))
             elif self._turn % 6 == 1 and self.baro is not None:               # five times a second
                 p = self.baro.pressure                                        # hPa
                 self._pressure = p if self._pressure is None else self._pressure + (p - self._pressure) * 0.3
@@ -227,23 +247,40 @@ class Board:
 
     def _lux(self):
         """Lux from the LTR-303's two channels, by the formula in its maker's application note (FROM MEMORY:
-        CHECK against the note, and against a lux meter through the case window)."""
+        CHECK against the note, and against a lux meter through the case window).
+
+        The gain follows the light. At gain 1 a dim room is 2 or 3 counts, so the reading moved in steps
+        of 2 lux (measured 2026-12-11: 2 counts at gain 1 were 140 at gain 96). The reading after a change
+        of gain can still be from the old gain (seen in the same test), so two are skipped."""
         both, ir = self.light.light_channels
+        if self._lux_skip > 0:
+            self._lux_skip -= 1
+            return self._lux_last
+        gain, top = LIGHT_GAINS[self._gain], max(both, ir)
         if both + ir == 0:
-            return 0.0
-        ratio = ir / (both + ir)
-        scale = self.light.als_gain * self.light.integration_time / 100.0
-        if ratio < 0.45:
-            return (1.7743 * both + 1.1059 * ir) / scale
-        if ratio < 0.64:
-            return (4.2785 * both - 1.9548 * ir) / scale
-        if ratio < 0.85:
-            return (0.5926 * both + 0.1185 * ir) / scale
-        return 0.0
+            lux = 0.0
+        else:
+            ratio = ir / (both + ir)
+            if ratio < 0.45:
+                lux = (1.7743 * both + 1.1059 * ir) / gain
+            elif ratio < 0.64:
+                lux = (4.2785 * both - 1.9548 * ir) / gain
+            elif ratio < 0.85:
+                lux = (0.5926 * both + 0.1185 * ir) / gain
+            else:
+                lux = 0.0
+        step = 1 if top < 300 and self._gain < len(LIGHT_GAINS) - 1 else -1 if top > 30000 and self._gain > 0 else 0
+        if step:
+            self._gain += step
+            self.light.als_gain = LIGHT_GAINS[self._gain]
+            self._lux_skip = 2
+        self._lux_last = lux
+        return lux
 
     def show(self, pixels, eye):
         dark = not any(eye) and not any(any(p) for p in pixels)
         if dark and not self._leds_on:
+            self._lit = (0, 0)
             return
         if not self._leds_on:
             self.led_en.value = True
@@ -251,8 +288,13 @@ class Board:
             self._leds_on = True
         a, b, c = LED_ORDER
         buf = self._buf
+        s0 = s1 = 0
         for i, p in enumerate(pixels):
             buf[3 * i], buf[3 * i + 1], buf[3 * i + 2] = p[a], p[b], p[c]
+            s = p[0] + p[1] + p[2]
+            s0 += s
+            s1 += s * i
+        self._lit = (s0, s1)                            # how much light, and how far along: see LED_FIELD
         self._eye_buf[0], self._eye_buf[1], self._eye_buf[2] = eye[a], eye[b], eye[c]
         neopixel_write.neopixel_write(self.spine, buf)
         neopixel_write.neopixel_write(self.eye_pin, self._eye_buf)

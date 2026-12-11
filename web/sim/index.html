@@ -38,7 +38,13 @@
   #slots button.sel { outline:2px solid var(--accent); }
   #slots button.run { font-weight:700; }
   #slots button.err { border-color:var(--bad); color:var(--bad); }
+  #slots button.chg span:first-child::after { content:"*"; color:var(--accent); font-weight:700; }
   #title { font-weight:600; margin:2px 0 6px; }
+  #title .tag { font-weight:400; font-size:13px; color:var(--accent); margin-left:8px; }
+  .soft { color:var(--soft); }
+  .sw { width:24px; height:24px; border-radius:50%; border:2px solid var(--line); padding:0; }
+  .sw.on { outline:3px solid var(--accent); outline-offset:2px; }
+  #sendrow { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
   textarea { width:100%; height:330px; font:13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:var(--bg); color:var(--fg);
              border:1px solid var(--line); border-radius:8px; padding:8px; resize:vertical; tab-size:4; white-space:pre; overflow:auto; }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 0; }
@@ -75,12 +81,14 @@
       <div class="row">
         <button class="primary" id="run">Run it</button>
         <button id="restore">Put the original back</button>
-        <button id="send">Send to my board</button>
         <button id="download">Save as a file</button>
         <a href="../behaviours.html">What each one does</a>
         <a href="../prompt.html">Have an AI write one</a>
         <a href="../docs.html?doc=api">What a behaviour can use</a>
       </div>
+      <div class="row" id="sendrow"><span class="soft">Put it on</span><select id="tolight"></select>
+        <span class="soft">coloured</span><span class="row" id="swatches" style="margin:0"></span>
+        <button id="send">Put it on my dinosaur</button></div>
       <div id="boardnote" class="hint" style="display:none; margin:8px 0 0"></div>
       <div id="error"></div>
       <div class="row" id="errorrow" style="display:none"><button id="copyerror">Copy the error (to give back to the AI)</button></div>
@@ -113,7 +121,7 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
-<script src="../board.js"></script>
+<script src="../board.js?v=4"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -126,8 +134,9 @@ const BLANK = n => `"""Say here what it does and how to use it."""\nNAME = "New 
 const inp = { pads: {snout:false, tail:false, front_flipper:false, rear_flipper:false}, slider_touched:false, slider_pos:0.5,
               accel:[0,1,0], spin:[0,0,0], mag:[20,0,-43], temperature:20, humidity:50, pressure:1013.25, lux:200, battery:0.8, plugged_in:true };
 const pointer = {snout:false, tail:false, front_flipper:false, rear_flipper:false}, keys = {...pointer};
-let holdSnout = false, shakeUntil = 0, tapFrames = 0, jumpUntil = 0, device = null, frameNo = 0;
-let shape, py, frameFn, originals = {}, selected = 1, status = null, lamps = [], glows = [], audio = null, osc = null, gain = null;
+let holdSnout = false, shakeUntil = 0, tapFrames = 0, jumpUntil = 0, landing = 0, device = null, frameNo = 0;
+let shape, py, frameFn, originals = {}, tried = {}, selected = 1, status = null, lamps = [], glows = [], audio = null, osc = null, gain = null;
+let onBoard = null;             // what is on the real board, once it has been read: {number: {file, source}}
 
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
                 set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -208,7 +217,8 @@ function readControls(now) {
   else {
     if (now < shakeUntil) a = [a[0] + (frameNo % 2 ? 1.6 : -1.6), a[1], a[2]];
     if (tapFrames > 0) { a = [a[0], a[1] + 1.6, a[2]]; tapFrames--; }
-    if (now < jumpUntil) a = [0, 0.02, 0];
+    if (now < jumpUntil) { a = [0, 0.02, 0]; landing = 2; }
+    else if (landing > 0) { a = [a[0] * 2.2, a[1] * 2.2, a[2] * 2.2]; landing--; }      // the bump of landing
   }
   inp.accel = a; inp.spin = spin;
   $("spinv").textContent = spin[2].toFixed(0) + " °/s";
@@ -218,7 +228,15 @@ function readControls(now) {
   $("heightv").textContent = h.toFixed(2) + " m";
   inp.lux = Math.pow(10, +$("light").value) - 1; $("lightv").textContent = inp.lux < 10 ? inp.lux.toFixed(1) + " lux" : Math.round(inp.lux) + " lux";
   const hd = +$("heading").value * Math.PI / 180, extra = Math.pow(10, +$("magnet").value) - 1;
-  inp.mag = [20 * Math.cos(hd) + extra, -20 * Math.sin(hd), -43];
+  // The Earth's field as the board feels it, whichever way up it is: 20 along the ground towards north and 43
+  // down. In the board's axes "up" is u; the nose's direction on the ground is n; east of the nose is u x n.
+  const g = Math.hypot(a[0], a[1], a[2]) || 1, u = (g > 0.3 ? a : UPS[up]).map(v => v / (g > 0.3 ? g : 1));
+  let n = [1 - u[0] * u[0], -u[0] * u[1], -u[0] * u[2]];
+  if (Math.hypot(...n) < 0.05) n = [-u[1] * u[0], 1 - u[1] * u[1], -u[1] * u[2]];           // nose straight up: use the back
+  const nl = Math.hypot(...n); n = n.map(v => v / nl);
+  const e = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
+  inp.mag = [0, 1, 2].map(i => 20 * (Math.cos(hd) * n[i] - Math.sin(hd) * e[i]) - 43 * u[i]);
+  inp.mag[0] += extra;
   $("headingv").textContent = ["N","NE","E","SE","S","SW","W","NW"][Math.round(+$("heading").value / 45) % 8] + " " + $("heading").value + "°";
   $("magnetv").textContent = extra < 1 ? "none" : "+" + Math.round(extra) + " µT";
   inp.battery = +$("battery").value; $("batteryv").textContent = Math.round(inp.battery * 100) + " %";
@@ -253,14 +271,40 @@ function showSlots() {
   const box = $("slots"); box.innerHTML = "";
   status.slots.forEach(s => {
     const b = document.createElement("button");
-    b.title = s.name || "empty"; b.className = (s.number === selected ? "sel " : "") + (s.number === status.current ? "run " : "") + (s.error ? "err" : "");
+    const what = changed(s.number);
+    b.title = (s.name || "empty") + (what ? " (" + what + ")" : "");
+    b.className = (s.number === selected ? "sel " : "") + (s.number === status.current ? "run " : "") + (what ? "chg " : "") + (s.error ? "err" : "");
     b.innerHTML = `<span>${s.number}</span><span class="dot" style="background:${s.loaded ? cssColour(s.colour) : "transparent"}"></span>`;
     b.addEventListener("click", () => select(s.number, true)); box.appendChild(b);
   });
   const s = status.slots[selected - 1];
-  $("title").textContent = `Light ${selected}: ` + (s.loaded || s.error ? s.name : "empty");
   $("error").style.display = $("errorrow").style.display = s.error ? "block" : "none"; $("error").textContent = s.error || "";
-  $("restore").style.display = originals[selected] !== undefined ? "" : "none";
+  showChanged();
+}
+// What has been done to the behaviour on light n: "" nothing, or a few words. `tried` holds one brought in from the
+// library for this visit; `originals` the ones the board comes with.
+function changed(n) {
+  const src = sourceOf(n), from = tried[n] !== undefined ? tried[n] : originals[n];
+  if (src === null) return "";
+  return from === undefined ? "your own" : src !== from ? "changed" : "";
+}
+function showChanged() {
+  if (!status) return;
+  const s = status.slots[selected - 1], src = sourceOf(selected), typed = $("code").value;
+  const what = src !== null && typed !== src ? "edited: press Run it to try your change" : src === null && typed !== BLANK(selected) ? "new: press Run it to try it"
+    : changed(selected) === "changed" ? "changed from the original" : changed(selected);
+  $("title").textContent = `Light ${selected}: ` + (s.loaded || s.error ? s.name : "empty");
+  if (what) { const t = document.createElement("span"); t.className = "tag"; t.textContent = what; $("title").appendChild(t); }
+  $("restore").style.display = originals[selected] !== undefined && (changed(selected) || typed !== originals[selected]) ? "" : "none";
+  const colour = DinoBoard.describe(typed, "").colour;
+  [...$("swatches").children].forEach(b => b.classList.toggle("on", b.title === colour));
+}
+function showLights() {                                   // the list of lights to put it on, with what the real board has there if known
+  const sel = $("tolight"), keep = sel.value;
+  sel.textContent = "";
+  for (let n = 1; n <= 18; n++) { const f = onBoard && onBoard[n], o = document.createElement("option");
+    o.value = n; o.textContent = "light " + n + (f ? " (now " + DinoBoard.describe(f.source, f.file).name + ")" : onBoard ? " (empty)" : ""); sel.appendChild(o); }
+  sel.value = keep || selected;
 }
 const cssColour = c => Array.isArray(c) ? `rgb(${c.map(Math.round).join(",")})` : ({off: "transparent"}[c] || c);
 function sourceOf(n) { const s = py.runPython(`host.slots[${n - 1}].source`); return s === undefined || s === null ? null : s; }
@@ -268,6 +312,7 @@ function select(n, start) {
   selected = n; const src = sourceOf(n);
   $("code").value = src === null ? BLANK(n) : src;
   if (start && src !== null) py.runPython(`host.select(${n})`);
+  $("tolight").value = n;
   refresh();
 }
 function refresh() { status = JSON.parse(py.runPython("json.dumps(host.status())")); showSlots(); }
@@ -279,11 +324,14 @@ function run() {
   refresh();
 }
 $("run").addEventListener("click", run);
+$("code").addEventListener("input", showChanged);
+for (const c of DinoBoard.COLOURS) { const b = document.createElement("button"); b.className = "sw"; b.title = c; b.style.background = c;
+  b.addEventListener("click", () => { $("code").value = DinoBoard.withColour($("code").value, c); showChanged(); }); $("swatches").appendChild(b); }
 $("code").addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); run(); }
   if (e.key === "Tab") { e.preventDefault(); const t = e.target, at = t.selectionStart; t.setRangeText("    ", at, t.selectionEnd, "end"); }
 });
-$("restore").addEventListener("click", () => { $("code").value = originals[selected]; run(); });
+$("restore").addEventListener("click", () => { delete tried[selected]; $("code").value = originals[selected]; run(); });
 $("download").addEventListener("click", () => {
   const file = status.slots[selected - 1].file || `${String(selected).padStart(2, "0")}_new.py`, a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([$("code").value], {type: "text/x-python"})); a.download = file; a.click(); URL.revokeObjectURL(a.href);
@@ -296,15 +344,23 @@ const HOW_BY_HAND = `press <b>Save as a file</b> and drag the file into the <cod
 $("send").addEventListener("click", async () => {
   if (!DinoBoard.supported()) { note(`This browser cannot talk to the board. Use Chrome or Edge on a computer, or ${HOW_BY_HAND}.`); return; }
   run();                                                  // try it here first: the same check the board will make
-  const slot = status.slots[selected - 1];
+  const slot = status.slots[selected - 1], source = $("code").value, n = +$("tolight").value;
+  const name = DinoBoard.describe(source, slot.file || "new.py").name, safe = t => String(t).replace(/[<&]/g, "");
   if (slot.error && !confirm("This behaviour stops with an error in the simulator. Send it to the board anyway?")) return;
   $("send").disabled = true;
   try {
-    if (!board || board.gone) { note("Choose the board in the list the browser shows…"); board = await DinoBoard.connect(); }
+    if (!board || board.gone) { note("Choose the dinosaur in the list the browser shows…"); board = await DinoBoard.connect(); }
+    note("Reading the dinosaur…");
+    onBoard = {}; for (const f of await board.list()) onBoard[f.number] = f;
+    showLights();
+    const now = onBoard[n], there = now && DinoBoard.describe(now.source, now.file).name;
+    if (now && there !== name && !confirm(`Light ${n} on the dinosaur has ${there} on it. Replace it with ${name}?`)) { await board.restart(); note(""); $("send").disabled = false; return; }
     note("Sending…");
-    const file = await board.put(selected, slot.file || `${String(selected).padStart(2, "0")}_new.py`, $("code").value);
+    const file = await board.put(n, DinoBoard.fileName(name), source);
+    onBoard[n] = {number: n, file, source}; showLights();
     await board.restart();
-    note(`Sent. Light ${selected} on the board is now <b>${String(slot.name).replace(/[<&]/g, "")}</b> (<code>${file}</code>), and the board has started it.`);
+    note(`Sent. Light ${n} on the dinosaur is now <b>${safe(name)}</b> (<code>${safe(file)}</code>), and it has started it.`
+      + (changed(selected) === "changed" ? ` It is your changed version: the <a href="../behaviours.html">behaviours page</a> will say so.` : ""));
   } catch (e) {
     if (e.name === "NotFoundError") note("");                                          // the list was closed without choosing
     else if (e.code === "readonly") { try { await board.restart(); } catch (e2) {}
@@ -357,11 +413,11 @@ def frame(now, inputs):
   frameFn = py.globals.get("frame");
   for (let n = 1; n <= 18; n++) { const mine = store.get("dino-slot-" + n);
     if (mine !== null) { py.globals.set("_src", mine); py.runPython(`host.load_source(${n}, _src, host.slots[${n - 1}].file or "${String(n).padStart(2, "0")}_new.py")`); } }
-  refresh();
+  showLights(); refresh();
   const params = new URLSearchParams(location.search), tryName = (params.get("try") || "").replace(/[^a-z0-9_]/g, "");
   if (tryName) {                                       // a behaviour from the library, put on a spare light for this visit only
     const n = Math.min(Math.max(parseInt(params.get("light"), 10) || 9, 1), 18);
-    try { py.globals.set("_src", await text("../../software/library/" + tryName + ".py"));
+    try { tried[n] = await text("../../software/library/" + tryName + ".py"); py.globals.set("_src", tried[n]);
       py.runPython(`host.load_source(${n}, _src, "${String(n).padStart(2, "0")}_${tryName}.py"); host.select(${n})`); refresh(); select(n, false); }
     catch (e) { console.error(e); }
   }

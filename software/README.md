@@ -88,7 +88,20 @@ This is the main way to manage a board. The behaviours page (`web/behaviours.htm
 someone who does not program: **Connect to my dinosaur** reads what is on each of the 18 lights (name,
 colour, description); the list underneath is every behaviour in `software/library/` and the starting
 eight, each with its description, a link to try it in the simulator, and **Put it on my dinosaur** with a
-choice of light and colour. The simulator's **Send to my board** does the same for code being written.
+choice of light and colour. The simulator's **Put it on my dinosaur** does the same for code being written:
+the same choice of light (showing what the board has on each) and colour, and a question before replacing a
+different behaviour. Both pages use the same helpers in `web/board.js` (`COLOURS`, `withColour`, `fileName`,
+`same`). The simulator marks a behaviour that differs from its original with a star on its light and a note
+by its name; the behaviours page tags one on the board that differs from the list ("changed, or an older
+version"), or is not in the list at all ("your own").
+
+**Compass set-up** (behaviours page, under "Looking after the board"): every board's compass chip has its
+own offset, as big as the Earth's field, and has to learn it. The board does that by itself whenever it is
+rolled about (`dino/core.py`, `Compass`), but the page's **Set up the compass** does it in one go:
+`board.compass()` in `web/board.js` runs the same fit on the board while the person rolls it, lights the
+back as the directions are covered, stops when five of the board's six directions have been covered and
+the answer has settled, and keeps it in `saved/_host.json` where the host looks at start-up. It says so if
+the board was not turned, not turned every way, or the readings do not fit (a magnet nearby).
 
 How it works: Web Serial (Chrome or Edge on a computer; not Safari, Firefox or phones). `web/board.js`
 stops the board's program, uses CircuitPython's raw REPL to read or write files, and restarts the

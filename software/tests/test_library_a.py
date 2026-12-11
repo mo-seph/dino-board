@@ -26,26 +26,24 @@ def test_library_comet_wand():
     rig = library_rig("comet_wand")
     try:
         rig.seconds(1)
-        assert lit(rig) <= 2 and rig.hw.notes == []                  # still: one ember
-        rig.i.spin = (0.0, 0.0, 700.0)                               # twirled hard
+        assert lit(rig) <= 2 and brightest(rig) == 17                # still: one ember, at the tail
+        rig.i.spin = (0.0, 0.0, 280.0)                               # swung gently: flung half way along
         rig.seconds(2)
-        assert lit(rig) >= 6                                         # a long tail
-        assert len(rig.hw.notes) >= 4 and rig.hw.notes[-1][1] > 4000  # a high hum
-        my = rig.host.dino.my
-        a = my.pos
-        rig.frames(3)
-        assert (my.pos - a) % 1.0 < 0.5                              # running towards the tail
-        rig.i.spin = (0.0, 0.0, -700.0)                              # the other way: it turns round
-        rig.frames(3)
-        a = my.pos
-        rig.frames(3)
-        assert (a - my.pos) % 1.0 < 0.5
+        assert 7 <= brightest(rig) <= 10 and rig.hw.eye[0] > 0
+        assert max(rig.hw.pixels[0]) == 0 and max(rig.hw.pixels[11]) > 0     # dark ahead of it, a tail behind
+        assert rig.hw.notes == []                                    # and silent
+        rig.i.spin = (0.0, -700.0, 0.0)                              # swung hard, either way: out to the nose
+        rig.seconds(2)
+        assert brightest(rig) <= 1 and lit(rig) >= 6
+        assert len(rig.hw.notes) == 1                                # one spark as it gets there
+        rig.seconds(4)
+        assert len(rig.hw.notes) == 1                                # no hum, however long it is swung
         rig.i.spin = (0.0, 0.0, 0.0)
         rig.seconds(4)
-        notes = len(rig.hw.notes)
-        assert lit(rig) <= 2                                         # back to an ember
+        assert lit(rig) <= 2 and brightest(rig) == 17                # it slides back to an ember
+        rig.i.spin = (900.0, 0.0, 0.0)                               # twisted about its own length: nothing is flung
         rig.seconds(2)
-        assert len(rig.hw.notes) == notes
+        assert lit(rig) <= 2 and brightest(rig) == 17
     finally:
         rig.close()
 
@@ -165,8 +163,8 @@ def test_library_egg_and_spoon():
         for _ in range(300):                                         # ten seconds, tipping back to keep it in the middle
             rig.i.accel = (max(min((0.5 - my.pos) * 0.6 - my.speed * 0.3, 0.1), -0.1), 0.0, 1.0)
             rig.frames(1)
-        assert my.state == "walk" and 7 <= brightest(rig) <= 10
-        assert len(rig.hw.notes) >= 2                                # a tick every five seconds
+        assert my.state == "walk" and 6 <= brightest(rig) <= 11
+        assert len(rig.hw.notes) >= 3                                # a tick for every light earned: every 3 s
         rig.i.accel = (-0.3, 0.0, 0.95)                              # nose down: it rolls off the head end
         n = 0
         while my.state == "walk" and n < 90:
@@ -178,7 +176,7 @@ def test_library_egg_and_spoon():
         best = rig.host.dino.saved["best"]
         assert 10 < best < 14
         rig.seconds(1.2)
-        assert lit(rig) == 3                                         # a light for each five seconds
+        assert 4 <= lit(rig) <= 5                                    # a light for each three seconds
         rig.i.accel = (0.0, 0.0, 1.0)
         rig.tap("tail")
         rig.tap("tail")
@@ -187,6 +185,20 @@ def test_library_egg_and_spoon():
         shake(rig, 0.3)                                              # a jolt cracks it
         assert my.state == "cracked"
         assert rig.host.dino.saved["best"] == best                   # not the best
+        lasted = []
+        for game in range(6):                                        # held perfectly level, it still gets away:
+            rig.i.accel = (0.0, 0.0, 1.0)                            # the egg wanders by itself, more and more
+            rig.seconds(1.5)
+            rig.tap("tail")
+            if my.state != "walk":
+                rig.tap("tail")
+            assert my.state == "walk"
+            n = 0
+            while my.state == "walk" and n < 30 * 90:
+                rig.frames(1)
+                n += 1
+            lasted.append(n / 30)
+        assert max(lasted) < 45 and min(lasted) > 5, lasted          # (it used to sit there for ever)
     finally:
         rig.close()
 

@@ -15,11 +15,12 @@ def brightest(rig):
     return max(range(18), key=lambda i: sum(rig.hw.pixels[i]))
 
 
-def facing(rig, degrees):
-    """Lying flat, picture side up, nose pointing at this compass direction."""
-    a = math.radians(degrees)
-    rig.i.accel = (0.0, 0.0, 1.0)
-    rig.i.mag = (20 * math.cos(a), -20 * math.sin(a), -43)
+def facing(rig, degrees, nose_up=0.0):
+    """Picture side up, nose pointing at this compass direction, and tipped up by `nose_up` degrees."""
+    a, t = math.radians(degrees), math.radians(nose_up)
+    x, y, z = 20 * math.cos(a), -20 * math.sin(a), -43          # the field, lying flat: north along the ground, and down
+    rig.i.accel = (math.sin(t), 0.0, math.cos(t))
+    rig.i.mag = (math.cos(t) * x + math.sin(t) * z, y, -math.sin(t) * x + math.cos(t) * z)
 
 
 def metres(m):
@@ -144,31 +145,39 @@ def test_library_shadow_music():
 
 def test_library_compass():
     rig = library_rig("compass")
+    px = lambda: rig.hw.pixels
     try:
         facing(rig, 0)
         rig.seconds(2)
         assert sum(rig.hw.eye) > 0 and rig.hw.eye[1] > rig.hw.eye[0]  # green: pointing north
-        red = max(range(18), key=lambda i: rig.hw.pixels[i][0] - rig.hw.pixels[i][2])
-        assert red in (8, 9)                                          # north in the middle
+        assert lit(rig) == 18 and all(p[0] > 0 and p[1] == 0 and p[2] == 0 for p in px())   # the whole back red,
+        assert brightest(rig) in (8, 9) and px()[8][0] > 1.5 * px()[0][0]                   # brightest in the middle
+        assert len(rig.hw.notes) == 1                                 # one tick on finding north
         facing(rig, 355)                                              # across the 0/360 line: still north
         rig.seconds(1)
         assert rig.hw.eye[1] > 0
-        facing(rig, 60)                                               # turned right: north towards the head
+        facing(rig, 25)                                               # turned right: the red slides towards the head
         rig.seconds(2)
         assert rig.hw.eye == (0, 0, 0)
-        red = max(range(18), key=lambda i: rig.hw.pixels[i][0] - rig.hw.pixels[i][2])
-        assert red in (5, 6)
-        facing(rig, 300)                                              # turned left: towards the tail
+        assert brightest(rig) == 0 and px()[0][0] > 3 * px()[17][0]
+        facing(rig, 45)                                               # half way to east: the edges of two colours
         rig.seconds(2)
-        red = max(range(18), key=lambda i: rig.hw.pixels[i][0] - rig.hw.pixels[i][2])
-        assert red in (11, 12)
-        facing(rig, 0)                                                # south is blue, at the ends
+        assert px()[0][0] > 0 and px()[0][1] == 0                     # red at the head end,
+        assert px()[17][0] > 0 and px()[17][1] > 0                    # yellow at the tail end,
+        assert sum(px()[8]) + sum(px()[9]) <= 2                       # and next to nothing between them
+        for degrees, colour in ((90, "yellow"), (180, "blue"), (270, "purple"), (335, "red")):
+            facing(rig, degrees)
+            rig.seconds(2)
+            r, g, b = px()[8] if degrees != 335 else px()[17]         # 335: north has come back in at the tail end
+            assert {"yellow": r > 0 and g > 0 and b == 0, "blue": b > 0 and r == 0, "purple": r > 0 and b > 0 and g == 0,
+                    "red": r > 0 and g == 0 and b == 0}[colour], (degrees, px()[8])
+        assert len(rig.hw.notes) == 1                                 # silent away from north
+        facing(rig, 0, nose_up=30)                                    # tipped up a good way: it still knows north
         rig.seconds(2)
-        assert rig.hw.pixels[0][2] > 0 or rig.hw.pixels[17][2] > 0
-        assert sum(sum(p) for p in rig.hw.pixels) < 18 * 40           # few and dim, for the compass's sake
-        rig.i.accel = (0.0, 1.0, 0.0)                                 # stood up: no reading
-        rig.frames(2)
-        assert lit(rig) == 0
+        assert rig.hw.eye[1] > 0 and brightest(rig) in (8, 9)
+        rig.i.accel = (1.0, 0.0, 0.0)                                 # stood on its tail, nose up: it points nowhere
+        rig.seconds(1.5)
+        assert lit(rig) == 0 and rig.hw.eye[0] > rig.hw.eye[2]        # dark, with a dim orange eye
     finally:
         rig.close()
 
@@ -178,22 +187,36 @@ def test_library_secret_direction():
     rig = library_rig("secret_direction")
     try:
         facing(rig, 0)
-        rig.seconds(1)
+        rig.seconds(3)
         my = rig.host.dino.my
         secret = my.secret
         assert 80 < abs((secret + 180) % 360 - 180)                   # never where it points already
         far = lit(rig)
-        facing(rig, secret + 40)                                      # warmer
-        rig.seconds(0.5)
-        assert lit(rig) > far and my.found == 0
-        rig.seconds(1.5)                                              # close but not there: no find
-        assert my.found == 0
+        assert rig.hw.notes == []                                     # far away: it says nothing
+        facing(rig, secret + 60, nose_up=25)                          # warmer, and not held level: it carries on
+        rig.seconds(1)
+        assert lit(rig) > far and my.found == 0 and rig.hw.eye == (0, 0, 0)
+        assert rig.hw.notes == []
+        facing(rig, secret + 30)                                      # nearly there: it ticks, not too often
+        rig.seconds(3)
+        assert my.found == 0 and 2 <= len(rig.hw.notes) <= 5
+        n = len(rig.hw.notes)
         facing(rig, secret + 3)                                       # on it: hold
         rig.seconds(1.5)
         assert my.found == 1 and my.party > 0
+        cheer = [hz for _, hz in rig.hw.notes[n:] if hz > 2500]
+        assert cheer == [2600, 3600]                                  # a short cheer: two rising notes
         n = len(rig.hw.notes)
         rig.seconds(2)
-        assert my.secret != secret and len(rig.hw.notes) > n
+        assert my.secret != secret and len(rig.hw.notes) == n         # a new secret, far away: quiet again
+        rig.i.accel = (1.0, 0.0, 0.0)                                 # nose straight up: it waits, without flashing
+        rig.seconds(1)
+        eyes = set()
+        for _ in range(30):
+            rig.frames(1)
+            eyes.add(rig.hw.eye)
+        assert len(eyes) == 1 and sum(eyes.pop()) > 0
+        facing(rig, secret + 3)
         rig.seconds(120)                                              # time is up
         assert my.over and rig.host.dino.saved["best"] == 1
         rig.tap("tail")                                               # again
@@ -243,17 +266,20 @@ def test_library_dragon_breath():
         rig.i.humidity = 45.0
         rig.seconds(2)
         assert lit(rig) == 1                                          # the pilot light
-        rig.i.humidity = 52.0                                         # a little breath
+        rig.i.humidity = 49.0                                         # a hand near the tail, a damp room: not a breath
+        rig.seconds(2)
+        assert lit(rig) == 1
+        rig.i.humidity = 58.0                                         # a little breath
         rig.seconds(1)
-        assert 6 <= lit(rig) <= 14 and sum(rig.hw.pixels[17]) > sum(rig.hw.pixels[10])
+        assert 4 <= lit(rig) <= 9 and sum(rig.hw.pixels[17]) > sum(rig.hw.pixels[13])
         assert sum(rig.hw.pixels[0]) == 0                             # from the tail
         my = rig.host.dino.my
         assert not my.roaring
-        rig.i.humidity = 70.0                                         # a big one
+        rig.i.humidity = 80.0                                         # a big one
         rig.seconds(1)
         assert my.roaring and lit(rig) >= 17
         rig.seconds(4)
-        rig.i.humidity = 66.0                                         # stopped: falling back
+        rig.i.humidity = 76.0                                         # stopped: falling back
         rig.seconds(1.5)
         assert not my.roaring and my.last >= 4 and rig.host.dino.saved["best"] == my.last
         for n in range(20):                                           # drying slowly

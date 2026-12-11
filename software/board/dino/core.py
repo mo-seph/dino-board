@@ -15,9 +15,16 @@ DEFAULT_BRIGHTNESS = 0.3
 BEEP_HZ = 4000                  # the buzzer's own pitch (MLT-5020, 4 kHz): its loudest
 SEA_LEVEL = 1013.25
 
-# Thresholds for the movement events. Tuned on the simulator only: revisit on the real board.
-FALL_BELOW_G = 0.35             # total acceleration under this ...
-FALL_AFTER = 0.06               # ... for this long, is free fall
+# Thresholds for the movement events. Free fall is tuned on a recording of real jumps with the board
+# in the hand (2026-12-11, tests/data/jumps.txt); the rest on the simulator only.
+# In the air a hand-held board does not read nothing: the arm moves, and it wobbles between 0 and
+# 0.8 g. So a fall starts when it is clearly light, and lasts until it lands with a bump or has been
+# back to normal for a moment. (The first version ended at the first reading over 0.35 g, and timed
+# jumps of 0.3 to 0.45 s as 0.1 s.)
+FALL_BELOW_G = 0.5              # total acceleration under this ...
+FALL_AFTER = 0.05               # ... for this long, is free fall
+LAND_G = 1.3                    # it ends with a bump harder than this,
+CALM_G, CALM_FOR = 0.75, 0.1    # or when the acceleration has been back over CALM_G for this long
 SHAKE_FULL = 1.5                # change of acceleration per frame, in g, that counts as shaking flat out
 SHAKE_ON, SHAKE_OFF = 0.5, 0.25
 TAP_JERK = 0.8
@@ -39,6 +46,120 @@ class Vec:
 
 class My:
     """An empty object for a behaviour's own variables: dino.my.score = 0"""
+
+
+class Compass:
+    """Finds the compass chip's own offset, so that dino.heading and dino.magnet mean something.
+
+    The chip reads the Earth's field plus a fixed field from the board itself (the chip's own zero, the
+    cell, the buzzer's magnet). On the first board measured (2026-12-11, tests/data/tumble.txt) that
+    fixed part was about 39 microtesla, against the Earth's 19 across the ground: enough to stop the
+    heading ever going all the way round. As the board is turned about, the readings lie on a ball whose
+    middle is the fixed part and whose size is the Earth's field. add() takes readings while the board
+    is turning and keeps a running least-squares fit of that ball. Readings that are far off the ball
+    (a magnet nearby) are left out once the ball is known."""
+    SCALE = 50.0                # readings are divided by this for the sums: small floats on the board
+    FORGET = 0.997              # each new reading makes the old ones count this much: about 300 remembered
+    RIDGE = 2.0                 # holds whatever the readings do not settle at what was believed before
+    OUTLIER = 15.0              # microtesla off the ball: a magnet, not the Earth
+    APART = 1.5                 # microtesla a reading must differ from the last one used
+
+    def __init__(self):
+        self.centre = [0.0, 0.0, 0.0]       # the fixed part, microtesla
+        self.strength = 0.0                 # the Earth's field here; 0 until it has been worked out
+        self._clear()
+
+    def _clear(self):
+        self._a = [0.0] * 10                # sums for the fit: the top half of a 4 by 4 table
+        self._b = [0.0] * 4
+        self._n = 0.0
+        self._ref = None                    # readings are measured from here in the sums
+        self._last = None
+        self._bad = 0
+        self._open = 0                      # readings still to take without asking if they fit
+        self._due = 0
+
+    def set(self, centre, strength=0.0):
+        """Start from an offset worked out before (kept by the host between sessions)."""
+        self.centre = [float(v) for v in centre[:3]]
+        self.strength = float(strength)
+        self._clear()
+
+    def add(self, m):
+        """One reading (x, y, z in microtesla), taken while the board is being turned. True if it was used."""
+        last = self._last
+        if last is not None and abs(m[0] - last[0]) + abs(m[1] - last[1]) + abs(m[2] - last[2]) < self.APART:
+            return False
+        self._last = m
+        c = self.centre
+        if self.strength > 0 and self._open <= 0:
+            off = math.sqrt((m[0] - c[0]) ** 2 + (m[1] - c[1]) ** 2 + (m[2] - c[2]) ** 2) - self.strength
+            if abs(off) > self.OUTLIER:
+                self._bad += 1
+                if self._bad > 100:         # nothing fits any more: something on the board changed. Learn again
+                    self._clear()
+                    self._open = 150
+                return False
+            if self._bad > 0:
+                self._bad -= 1
+        elif self._open > 0:
+            self._open -= 1
+        if self._ref is None:
+            self._ref = (c[0], c[1], c[2])
+        ref, k = self._ref, self.FORGET
+        px, py, pz = (m[0] - ref[0]) / self.SCALE, (m[1] - ref[1]) / self.SCALE, (m[2] - ref[2]) / self.SCALE
+        f = (2 * px, 2 * py, 2 * pz, 1.0)
+        y = px * px + py * py + pz * pz
+        a, at = self._a, 0
+        for i in range(4):
+            for j in range(i, 4):
+                a[at] = a[at] * k + f[i] * f[j]
+                at += 1
+            self._b[i] = self._b[i] * k + f[i] * y
+        self._n = self._n * k + 1
+        self._due += 1
+        if self._due >= 10:
+            self._due = 0
+            self._solve()
+        return True
+
+    def _solve(self):
+        """The ball that fits best: |p - q|^2 = rho^2, written as p.p = 2 q.p + (rho^2 - q.q), which is a
+        straight-line fit for q and the bracket."""
+        ref, c, s = self._ref, self.centre, self.SCALE
+        q = [(c[i] - ref[i]) / s for i in range(3)]
+        rho = (self.strength or 45.0) / s
+        before = q + [rho * rho - q[0] * q[0] - q[1] * q[1] - q[2] * q[2]]
+        rows, at = [[0.0] * 5 for _ in range(4)], 0
+        for i in range(4):
+            for j in range(i, 4):
+                rows[i][j] = rows[j][i] = self._a[at]
+                at += 1
+            rows[i][i] += self.RIDGE
+            rows[i][4] = self._b[i] + self.RIDGE * before[i]
+        for i in range(4):                  # Gaussian elimination, biggest number first
+            big = i
+            for r in range(i + 1, 4):
+                if abs(rows[r][i]) > abs(rows[big][i]):
+                    big = r
+            if abs(rows[big][i]) < 1e-9:
+                return
+            rows[i], rows[big] = rows[big], rows[i]
+            for r in range(i + 1, 4):
+                k = rows[r][i] / rows[i][i]
+                for j in range(i, 5):
+                    rows[r][j] -= k * rows[i][j]
+        t = [0.0] * 4
+        for i in (3, 2, 1, 0):
+            t[i] = (rows[i][4] - sum(rows[i][j] * t[j] for j in range(i + 1, 4))) / rows[i][i]
+        size = t[3] + t[0] * t[0] + t[1] * t[1] + t[2] * t[2]
+        if size <= 0 or self._n < 30:
+            return
+        strength = s * math.sqrt(size)
+        if not 20.0 <= strength <= 75.0:    # the Earth's field is 22 to 67 everywhere: this is not it
+            return
+        self.centre = [ref[i] + s * t[i] for i in range(3)]
+        self.strength = strength
 
 
 class Reading:
@@ -73,8 +194,13 @@ class Dino:
         self.front_flipper, self.rear_flipper = Pad(), Pad()
         self.slider = Slider(n_leds)
         self.accel, self.spin = Vec(0.0, 1.0, 0.0), Vec()
+        self.field = Vec(20.0, -43.0, 0.0)
+        self.compass = Compass()            # kept from one behaviour to the next
         self.saved = {}
         self._last_accel = None
+        self._mag_seen = None
+        self._upward = None                 # which way is up, smoothed: for the heading
+        self._turning = 0.0
         self._reset()
 
     # ---- used by the host --------------------------------------------------------------------------
@@ -91,7 +217,7 @@ class Dino:
         self._shaking = False
         self.still = 0.0
         self.falling, self.airtime = False, 0.0
-        self._low_g, self._since_tap = 0.0, 1.0
+        self._low_g, self._calm, self._since_tap = 0.0, 0.0, 1.0
         self.temperature, self.humidity, self.pressure = 20.0, 50.0, SEA_LEVEL
         self.lux, self.light = 200.0, 0.5
         self.heading, self.magnet = 0.0, 45.0
@@ -113,10 +239,26 @@ class Dino:
         self.height = height_between(self._zero_pressure, r.pressure)
         self.lux = r.lux if r.lux > 0 else 0.0
         self.light = min(math.log(1.0 + self.lux) / math.log(30001.0), 1.0)   # 0 dark, 1 at 30,000 lux
-        mx, my, mz = r.mag
-        self.magnet = math.sqrt(mx * mx + my * my + mz * mz)
-        self.heading = math.degrees(math.atan2(-my, mx)) % 360.0              # lying flat, picture side up
+        self._magnetism(r.mag)
         self.battery, self.plugged_in = r.battery, r.plugged_in
+
+    def _magnetism(self, mag):
+        if mag != self._mag_seen:                        # a new reading from the compass chip
+            self._mag_seen = mag
+            if self._turning > 15.0:                     # being turned: this is how the chip's offset is found
+                self.compass.add(mag)
+        c = self.compass.centre
+        fx, fy, fz = mag[0] - c[0], mag[1] - c[1], mag[2] - c[2]
+        self.field._set((fx, fy, fz))
+        self.magnet = math.sqrt(fx * fx + fy * fy + fz * fz)
+        # The heading: where the nose points, measured on the ground, whatever the tilt. `up` is which way
+        # is up; the part of the field across the ground points north. In these axes (x nose, y back,
+        # z out of the picture) east is up x field, worked out the usual way.
+        ux, uy, uz = self._upward or (0.0, 0.0, 1.0)
+        along = fx * ux + fy * uy + fz * uz
+        east, north = uy * fz - uz * fy, fx - along * ux
+        if abs(east) + abs(north) > 2.0:                 # else the nose is straight up or down: keep the last
+            self.heading = math.degrees(math.atan2(east, north)) % 360.0
 
     def _movement(self, r, dt):
         ax, ay, az = r.accel
@@ -130,15 +272,27 @@ class Dino:
                 self.up = "spine" if ay > 0 else "belly"
             else:
                 self.up = "face" if az > 0 else "underside"
-        # free fall: next to no acceleration at all, for long enough to be sure
-        if math.sqrt(ax * ax + ay * ay + az * az) < FALL_BELOW_G:
-            self._low_g += dt
+        total = math.sqrt(ax * ax + ay * ay + az * az)
+        if 0.7 < total < 1.3:                            # near enough at rest: this is which way is up
+            u = self._upward or (0.0, 0.0, 0.0)
+            k = 1.0 - math.exp(-dt / 0.2)                # steadied, so a wobble does not swing the heading,
+            if self._upward is None or (abs(total - 1.0) < 0.12 and (u[0] * ax + u[1] * ay + u[2] * az) / total < 0.94):
+                k = 1.0                                  # but turned right over (20 degrees or more): believe it at once
+            u = (u[0] + (ax / total - u[0]) * k, u[1] + (ay / total - u[1]) * k, u[2] + (az / total - u[2]) * k)
+            size = math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2])
+            if size > 0.2:
+                self._upward = (u[0] / size, u[1] / size, u[2] / size)
+        # free fall: clearly light for long enough to be sure, until a bump or a moment back at normal
+        if not self.falling:
+            self._low_g = self._low_g + dt if total < FALL_BELOW_G else 0.0
             if self._low_g >= FALL_AFTER:
-                self.falling = True
+                self.falling, self._calm = True, 0.0
         else:
-            if self.falling:
-                self.airtime = self._low_g
-            self.falling, self._low_g = False, 0.0
+            self._low_g += dt
+            self._calm = self._calm + dt if total > CALM_G else 0.0
+            if total > LAND_G or self._calm >= CALM_FOR:
+                self.airtime = self._low_g - self._calm
+                self.falling, self._low_g = False, 0.0
         # shaking and tapping: how much the acceleration changed since the last frame
         last = self._last_accel or r.accel
         self._last_accel = r.accel
@@ -157,7 +311,7 @@ class Dino:
             self.tapped = bool(r.tapped)
         if self.tapped:
             self._since_tap = 0.0
-        turning = math.sqrt(r.spin[0] ** 2 + r.spin[1] ** 2 + r.spin[2] ** 2)
+        turning = self._turning = math.sqrt(r.spin[0] ** 2 + r.spin[1] ** 2 + r.spin[2] ** 2)
         self.still = 0.0 if (jerk > MOVING_JERK or turning > MOVING_SPIN) else self.still + dt
 
     def _take_sound(self):

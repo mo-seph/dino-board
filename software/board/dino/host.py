@@ -31,6 +31,8 @@ FPS = 30
 MAX_AMPS = 0.3
 AMPS_PER_COLOUR = 0.7 / 19 / 3
 SAVE_EVERY = 5.0                    # seconds between checks of dino.saved (flash wears out: do not hurry)
+COMPASS_EVERY = 120.0               # seconds, at least, between keeping the compass's offset
+COMPASS_MOVED = 3.0                 # microtesla it must have moved to be worth keeping again
 MENU_DIM = 0.12
 
 
@@ -89,6 +91,7 @@ class Host:
         self._save_check = 0.0
         self._clock = 0.0
         self._before_menu = 0.3
+        self._compass_kept, self._compass_at = None, 0.0
         self.net = None             # a dino.net.Web, when the board is on Wi-Fi
         self.quiet = False          # no sound at all: a setting kept by the hardware (hw.setting("quiet"))
 
@@ -246,17 +249,51 @@ class Host:
             self._saved_text = text
             self._write(self._path(self.current), text)
 
-    def _remember(self, number):
-        self._write(self.saved_dir + "/_host.json", json.dumps({"slot": number}))
+    def _remember(self, number=None):
+        """Keep which behaviour is running and what the compass has worked out about itself."""
+        if number is None:
+            number = self.current.number if self.current is not None else None
+        data = {"slot": number}
+        c = self.dino.compass
+        if c.strength > 0:
+            data["compass"] = [round(v, 1) for v in c.centre] + [round(c.strength, 1)]
+            self._compass_kept, self._compass_at = list(c.centre), self._clock
+        self._write(self.saved_dir + "/_host.json", json.dumps(data))
+
+    def _kept(self):
+        try:
+            with open(self.saved_dir + "/_host.json") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
     def remembered(self):
         """The slot that was running last time, or None."""
+        number = self._kept().get("slot")
+        return number if isinstance(number, int) and 1 <= number <= SLOTS else None
+
+    def _start_compass(self):
+        """The compass chip's offset: what this board worked out last time, else the hardware's first guess."""
+        kept = self._kept().get("compass")
         try:
-            with open(self.saved_dir + "/_host.json") as f:
-                number = json.load(f).get("slot")
-            return number if isinstance(number, int) and 1 <= number <= SLOTS else None
-        except (OSError, ValueError, AttributeError):
-            return None
+            if isinstance(kept, list) and len(kept) == 4 and 20 <= kept[3] <= 75:
+                self.dino.compass.set(kept[:3], kept[3])
+                self._compass_kept = [float(v) for v in kept[:3]]
+                return
+        except (TypeError, ValueError):
+            pass
+        first = getattr(self.hw, "compass_start", None)
+        if first is not None:
+            self.dino.compass.set(first)
+
+    def _keep_compass(self):
+        c = self.dino.compass
+        if c.strength <= 0 or self._clock - self._compass_at < COMPASS_EVERY:
+            return
+        old = self._compass_kept
+        if old is None or max(abs(c.centre[i] - old[i]) for i in range(3)) > COMPASS_MOVED:
+            self._remember()
 
     # ---- one frame -------------------------------------------------------------------------------------
     def step(self):
@@ -286,6 +323,7 @@ class Host:
             if self._clock - self._save_check > SAVE_EVERY:
                 self._save_check = self._clock
                 self._save()
+                self._keep_compass()
         if not self.menu and not self.running:
             self._idle_frame()
         self._show()
@@ -371,6 +409,7 @@ class Host:
         """Load the behaviours and start the one that ran last, or the first there is."""
         setting = getattr(self.hw, "setting", None)
         self.quiet = bool(setting("quiet")) if setting is not None else False
+        self._start_compass()
         self.scan()
         if welcome:
             self.welcome()

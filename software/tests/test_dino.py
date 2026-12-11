@@ -178,12 +178,48 @@ def test_free_fall_and_airtime():
         d._frame(r, DT)
         seen += d.falling
     assert seen >= 10
-    r.accel = (0, 1, 0)
+    r.accel = (0, 1, 0)                                            # caught softly: back to normal, no bump
     d._frame(r, DT)
-    assert not d.falling and near(d.airtime, 0.4, 0.001)
+    assert d.falling                                               # not sure yet: a wobble in the air looks the same
+    for _ in range(3):
+        d._frame(r, DT)
+    assert not d.falling and near(d.airtime, 0.4, 0.001)           # the time in the air, not the time to be sure
     r.accel = (0, 0.1, 0)                                          # one short dip is not a fall
     d._frame(r, DT)
     assert not d.falling
+    r.accel = (0, 1, 0)
+    d._frame(r, DT)
+    r.accel = (0.1, 0.2, 0.1)
+    for n in range(9):                                             # 0.3 s in the air, wobbling: a hand-held jump
+        r.accel = (0.1, 0.2, 0.1) if n != 4 else (0.3, 0.6, 0.3)   # one reading of 0.73 g on the way
+        d._frame(r, DT)
+        assert d.falling or n == 0
+    r.accel = (0, 2.5, 0)                                          # landed with a bump: over at once
+    d._frame(r, DT)
+    assert not d.falling and near(d.airtime, 0.3, 0.001)
+
+
+def test_free_fall_on_a_recording_of_real_jumps():
+    """tests/data/jumps.txt: ten jumps, one after another, with a real board in the hand. Played back at the
+    board's 30 readings a second, each jump is one fall of a believable length. (The first version of the
+    detector made 9 to 12 falls of it, most of them 0.07 to 0.17 s.)"""
+    rows = [[float(v) for v in line.split()] for line in open(os.path.join(HERE, "data", "jumps.txt")) if line[0] != "#"]
+    for start in (0.0, 0.011, 0.022):                              # wherever the board's readings happen to fall
+        d, r = fresh()
+        times, at, was, t = [], 0, False, start
+        while t < rows[-1][0]:
+            while rows[at][0] < t:
+                at += 1
+            r.accel = tuple(rows[at][1:4])
+            d._frame(r, DT)
+            if was and not d.falling:
+                times.append(d.airtime)
+            was, t = d.falling, t + DT
+        assert 9 <= len(times) <= 11, times
+        jumps = [a for a in times if a >= 0.2]
+        assert len(jumps) >= 8 and max(times) < 0.52, times
+        heights = [9.81 * a * a / 8 for a in jumps]
+        assert 0.04 < min(heights) and max(heights) < 0.33, heights   # 5 to 30 cm: a child's jumps
 
 
 def test_shake_tap_still():
@@ -248,12 +284,108 @@ def test_light_heading_magnet():
     assert 0.5 < d.light < 0.6
     # lying picture side up, seen from above: the nose points left on the page and the back is up the page,
     # so the back is a quarter turn clockwise from the nose
+    r.accel = (0, 0, 1)
+    for _ in range(60):                                            # laid down: it takes a moment to be sure which way is up
+        d._frame(r, DT)
     for heading in (0, 90, 180, 270, 45):
         h = math.radians(heading)
         r.mag = (20 * math.cos(h), 20 * math.cos(h + math.pi / 2), -40)   # field along the nose, along the back, down
         d._frame(r, DT)
-        assert near(d.heading, heading, 1e-6) or near(d.heading, heading + 360, 1e-6), (heading, d.heading)
+        assert abs((d.heading - heading + 180) % 360 - 180) < 0.05, (heading, d.heading)
     assert near(d.magnet, math.sqrt(20 * 20 + 40 * 40))
+    assert (d.field.x, d.field.y, d.field.z) == r.mag
+
+
+def _turned(v, about_y, about_x):
+    """The vector v as a board sees it after being tipped nose up or down (about its own y) and then rolled
+    about its nose (its own x). Neither changes where the nose points on the ground."""
+    x, y, z = v
+    c, s = math.cos(about_y), math.sin(about_y)
+    x, z = c * x + s * z, -s * x + c * z
+    c, s = math.cos(about_x), math.sin(about_x)
+    y, z = c * y - s * z, s * y + c * z
+    return (x, y, z)
+
+
+def test_heading_does_not_mind_tilt():
+    for heading in (0, 50, 135, 200, 310):
+        h = math.radians(heading)
+        up, field = (0, 0, 1), (20 * math.cos(h), -20 * math.sin(h), -43)      # lying flat, picture side up
+        for pitch in (-60, -20, 0, 35, 70):
+            for roll in (-150, -40, 0, 25, 90, 180):
+                d, r = fresh()
+                r.accel = _turned(up, math.radians(pitch), math.radians(roll))
+                r.mag = _turned(field, math.radians(pitch), math.radians(roll))
+                d._frame(r, DT)
+                off = (d.heading - heading + 180) % 360 - 180
+                assert abs(off) < 1e-6, (heading, pitch, roll, d.heading)
+    d, r = fresh()                                                 # nose straight up: it points nowhere,
+    d.heading = 123.0                                              # so the heading stays as it was
+    r.accel, r.mag = (1, 0, 0), (-43, 0.5, 0.5)
+    for _ in range(30):
+        d._frame(r, DT)
+    assert d.heading == 123.0
+
+
+def _tumble():
+    return [[float(v) for v in line.split()] for line in open(os.path.join(HERE, "data", "tumble.txt")) if line[0] != "#"]
+
+
+def test_compass_finds_its_own_offset_on_a_real_recording():
+    """tests/data/tumble.txt: a real board rolled about for 25 s. A fit to all of it at once puts the chip's
+    offset at (-28.5, 26.2, -2.5) microtesla and the Earth's field at 46.9."""
+    d, r = fresh()
+    last, raw = 0.0, []
+    for row in _tumble():
+        r.accel, r.spin, r.mag = tuple(row[1:4]), tuple(row[4:7]), tuple(row[7:10])
+        d._frame(r, max(row[0] - last, 0.001))
+        last = row[0]
+        raw.append(math.sqrt(sum(v * v for v in r.mag)))
+    c = d.compass
+    assert all(abs(c.centre[i] - want) < 4 for i, want in enumerate((-28.5, 26.2, -2.5))), c.centre
+    assert abs(c.strength - 46.9) < 2, c.strength
+    assert max(raw) - min(raw) > 60                                # as the chip reads it: 17 to 84, by turning alone
+    d2, last, seen, dip = Dino(), 0.0, [], []
+    d2.compass.set(c.centre, c.strength)                           # the same again, knowing the offset from the start
+    for row in _tumble():
+        r.accel, r.spin, r.mag = tuple(row[1:4]), tuple(row[4:7]), tuple(row[7:10])
+        d2._frame(r, max(row[0] - last, 0.001))
+        last = row[0]
+        seen.append(d2.magnet)
+        g = math.sqrt(sum(v * v for v in row[1:4]))
+        if abs(g - 1) < 0.05:
+            dip.append(sum(getattr(d2.field, n) * row[1 + i] / g for i, n in enumerate("xyz")))
+    assert max(seen) - min(seen) < 10, (min(seen), max(seen))      # now it hardly changes: a magnet would stand out
+    mean = sum(dip) / len(dip)                                     # the part of the field along "up"
+    spread = math.sqrt(sum((v - mean) ** 2 for v in dip) / len(dip))
+    assert -47 < mean < -38 and spread < 4, (mean, spread)         # it points steadily down: the signs are right
+
+
+def test_compass_leaves_out_magnets_and_stillness():
+    d, r = fresh()
+    r.accel = (0, 0, 1)
+    offset = (30.0, -20.0, 10.0)
+
+    def turn(seconds, extra=(0, 0, 0), spin=60.0):
+        for n in range(int(seconds * 30)):
+            a, b = n * 0.11, n * 0.037                              # rolled about every way
+            e = (45 * math.cos(a) * math.cos(b), 45 * math.sin(a) * math.cos(b), 45 * math.sin(b))
+            r.mag = tuple(offset[i] + e[i] + extra[i] for i in range(3))
+            r.spin = (spin, spin, 0.0)
+            d._frame(r, DT)
+
+    turn(20, spin=0.0)                                              # the field changes but the board is not turning
+    assert d.compass.strength == 0 and d.compass.centre == [0.0, 0.0, 0.0]
+    turn(20)
+    assert all(abs(d.compass.centre[i] - offset[i]) < 2 for i in range(3)), d.compass.centre
+    assert abs(d.compass.strength - 45) < 2
+    before = list(d.compass.centre)
+    turn(2, extra=(300, 0, 0))                                      # a magnet close by for a moment
+    assert d.compass.centre == before
+    assert d.magnet > 200
+    turn(30, extra=(0, 60, 0))                                      # something on the board itself has changed for good
+    turn(30, extra=(0, 60, 0))
+    assert abs(d.compass.centre[1] - (offset[1] + 60)) < 4, d.compass.centre
 
 
 def test_eye_brightness_sound():
@@ -565,6 +697,8 @@ def test_jump_height(rig):
     rig.seconds(0.5)
     rig.i.accel = (0, 0.02, 0)
     rig.seconds(0.4)                                               # 0.4 s in the air: 9.81 * 0.16 / 8 = 0.196 m
+    rig.i.accel = (0, 2, 0)                                        # landing
+    rig.frames(1)
     rig.i.accel = (0, 1, 0)
     rig.frames(2)
     assert near(rig.host.dino.my.height, 0.196, 0.035)
@@ -599,10 +733,17 @@ def test_magnet_hunt(rig):
     rig.host.select(5)
     rig.seconds(1)
     assert rig.lit() == 0
+    rig.i.mag = (23, -43, 0)                                       # the little that turning the board does: nothing
+    rig.seconds(2)
+    assert rig.lit() == 0 and not rig.hw.notes
+    rig.i.mag = (20, -43, 30)                                      # a magnet a hand's width away
+    rig.seconds(1)
+    assert 2 <= rig.lit() <= 8
+    assert max(rig.hw.pixels[17]) > 0 and max(rig.hw.pixels[0]) == 0   # from the tail, where the sensor is
     rig.i.mag = (20, -43, 600)                                     # a magnet close by
     rig.seconds(1)
     assert rig.lit() >= 12 and rig.hw.notes
-    rig.tap("tail")                                                # the tail: "nothing here" is here now
+    rig.tap("front_flipper")                                       # the front flipper: "nothing here" is here now
     rig.seconds(1)
     assert rig.lit() == 0
 
@@ -880,3 +1021,26 @@ def test_init_sees_real_sensor_values_at_power_on(rig):
     assert (my.t, my.lux, my.p) == (31.5, 3.0, 990.0)
     rig.frames(3)
     assert abs(rig.host.dino.height) < 0.01
+
+
+@with_rig
+def test_host_keeps_what_the_compass_learnt(rig):
+    rig.host.start()
+    assert rig.host.dino.compass.centre == [0.0, 0.0, 0.0]          # a pretend board has no offset
+    rig.i.accel = (0, 0, 1)
+    for n in range(30 * 150):                                       # two and a half minutes of being rolled about
+        a, b = n * 0.11, n * 0.037
+        rig.i.mag = (12 + 45 * math.cos(a) * math.cos(b), -8 + 45 * math.sin(a) * math.cos(b), 5 + 45 * math.sin(b))
+        rig.i.spin = (60.0, 60.0, 0.0)
+        rig.frames(1)
+    kept = json.load(open(os.path.join(rig.dir, "saved", "_host.json")))
+    assert kept["slot"] == 1 and all(abs(kept["compass"][i] - want) < 2 for i, want in enumerate((12, -8, 5, 45))), kept
+    host = rig.new_host()                                           # switched off and on: it starts from there
+    host.start()
+    assert all(abs(host.dino.compass.centre[i] - want) < 2 for i, want in enumerate((12, -8, 5)))
+    host.hw.compass_start = (1.0, 2.0, 3.0)                         # the hardware's first guess is only for a new board
+    host._start_compass()
+    assert abs(host.dino.compass.centre[0] - 12) < 2
+    os.remove(os.path.join(rig.dir, "saved", "_host.json"))
+    host._start_compass()
+    assert host.dino.compass.centre == [1.0, 2.0, 3.0] and host.dino.compass.strength == 0

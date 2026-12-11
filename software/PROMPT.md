@@ -138,8 +138,9 @@ dino.height            metres above where it was when the behaviour started (fro
 dino.zero_height()     make "here" zero
 dino.light             0.0 (dark) to 1.0 (bright daylight), at the nose
 dino.lux               the same in lux
-dino.heading           compass direction of the nose in degrees, 0 = north; the board must be flat
+dino.heading           compass direction of the nose in degrees, 0 = north; any tilt but nose straight up or down
 dino.magnet            magnetic field strength in microtesla: 25 to 65 from the Earth alone
+dino.field.x .y .z     the magnetic field in microtesla along the nose, the back and out of the picture
 ```
 
 Sound and power:
@@ -175,8 +176,10 @@ def update(dino):
     my.speed *= 0.995                            # a little friction
     my.pos += my.speed * dino.dt
     if my.pos < 0 or my.pos > 1:                 # bounce off the ends
-        if abs(my.speed) > 0.3:                  # click for a real knock, not while it rests there
+        if abs(my.speed) > 0.3:                  # a loud click for a hard knock,
             dino.beep(0.02)
+        elif abs(my.speed) > 0.12:               # a softer one for the little bounces after it,
+            dino.tone(2500, 0.02)                # and nothing while it rests there
         my.pos = min(max(my.pos, 0), 1)
         my.speed = -my.speed * 0.6
     dino.leds.fade(0.7)                          # leave a short trail
@@ -186,12 +189,18 @@ def update(dino):
 Steps that follow one another, without waiting:
 
 ```python
-"""Reaction timer: when the eye turns green, touch the tail as fast as you can."""
+"""Reaction timer: when the eye turns green, touch the tail as fast as you can. The quicker you are,
+the more lights you get. The white light is your best."""
 import random
 
 NAME = "Reaction timer"
 COLOUR = "green"
-FULL = 0.5                       # seconds shown by the whole row of lights
+SLOW = 0.6                       # seconds: as slow as this, or slower, gets one light
+
+
+def lights(took):
+    """How many of the 18 lights a time earns: one for each 1/30 of a second under SLOW."""
+    return min(max(int(round((1 - took / SLOW) * 18)), 1), 18)
 
 
 def get_ready(dino):
@@ -218,12 +227,12 @@ def update(dino):
     elif my.state == "go":
         if dino.tail.pressed:
             took = dino.time - my.go_at
-            best = dino.saved.get("best", FULL)
-            if took < best:
+            best = dino.saved.get("best", took)
+            if took <= best:
                 best = took
                 dino.saved["best"] = took
-            dino.leds.bar(min(took / FULL, 1), "yellow")
-            dino.leds.dot(best / FULL, "white")  # the best so far
+            dino.leds.bar(lights(took) / 18, "yellow")
+            dino.leds[lights(best) - 1] = "white"    # the best so far
             dino.eye = "off"
             my.state = "show"
             my.until = dino.time + 4

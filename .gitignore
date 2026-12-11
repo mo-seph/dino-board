@@ -17,4 +17,6 @@ fp-info-cache
 
 # large or local outputs
 case/dino_case.stl
+case/dino_case_*.stl
+case/dino_case.3mf
 screenlog.0

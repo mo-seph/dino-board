@@ -49,11 +49,18 @@ Science and games:
 | Behaviour | What you do | What it does | What it's about |
 |---|---|---|---|
 | Marble | Tip it one way and the other | A marble of light rolls along its back, picks up speed, bounces off the ends | Gravity, speed, friction |
-| Reaction timer | Wait for the eye to turn green, then touch the tail | The lights show how long you took; it remembers your best | How fast nerves are |
+| Reaction timer | Wait for the eye to turn green, then touch the tail | The quicker you were, the more lights; it remembers your best | How fast nerves are |
 | Jump height | Hold it and jump | It times how long you were in the air and shows the height | Free fall: height from time |
 | Stair climber | Touch the tail at the bottom, carry it up | One more light for every 25 cm you climb | Air pressure falls as you go up |
-| Magnet hunt | Someone hides a magnet; sweep the board about | The lights grow and turn red as you get close | Magnetic fields, and how fast they fade with distance |
+| Magnet hunt | Someone hides a magnet; sweep the board about, tail first | The lights grow from the tail and turn red as you get close | Magnetic fields, and how fast they fade with distance |
 | Colour mixer | Hold the flippers and tail, in any combination | Each adds red, green or blue; the back shows the mix | How screens make every colour from three |
+| Light meter (library) | Point the back of its nose at lamps, windows, the sky | One more light for each near-doubling of brightness | How huge the range of light is, and that eyes do not notice |
+| Pendulum (library) | Hang it from a string and let it swing | It times each swing, a light for a tenth of a second | A pendulum's time depends on its length, not on the size of the swing |
+| G-force meter (library) | Swing it, jump with it, take it in a lift | Six lights are 1 g; more when pushed harder, none when falling | Weight, acceleration and weightlessness |
+| Heat recorder (library) | Pinch, wet or chill the tail tip and watch | A coloured strip of the last minute and a half of temperature | Things warm and cool fast at first, then slowly |
+| Earthquake detector (library) | Lay it on a table and thump, stamp, shut a door | A moving strip of tremors, green to red | Vibrations travel through solid things; seismographs |
+| Angle finder (library) | Rest it on a slope, or sight along it at a treetop | A light for every 5 degrees | Measuring slopes, and heights by triangles |
+| Step counter (library) | Walk with it | Counts steps in tens and ones | Measuring distance by pacing; place value |
 
 Useful things:
 

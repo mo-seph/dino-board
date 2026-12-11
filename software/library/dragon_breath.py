@@ -6,7 +6,8 @@ import random
 
 NAME = "Dragon breath"
 COLOUR = "orange"
-FULL = 12                        # humidity points above the room that light the whole row
+START = 5                        # humidity points above the room before any fire shows: a real breath
+FULL = 30                        # humidity points above the room that light the whole row
 ROAR_ON, ROAR_OFF = 0.65, 0.5    # how much fire starts and ends a roar (two numbers: no stutter)
 
 
@@ -31,7 +32,7 @@ def update(dino):
     # once instead of waiting the many seconds the sensor takes to dry out
     my.peak = h if h > my.peak else my.peak + (h - my.peak) * min(dino.dt / 6.0, 1)
     stopped = min(max(my.peak - h - 1.5, 0.0) / 3.0, 1.0)
-    want = min(max((h - my.base) / FULL, 0.0), 1.0) * (1.0 - stopped)
+    want = min(max((h - my.base - START) / (FULL - START), 0.0), 1.0) * (1.0 - stopped)
     my.fire += (want - my.fire) * min(dino.dt / 0.2, 1)
 
     if not my.roaring and my.fire > ROAR_ON:

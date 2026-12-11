@@ -12,7 +12,7 @@
 "use strict";
 
 const HELPER = `
-import os, binascii
+import os, binascii, json
 def _ls(d):
     for n in sorted(os.listdir(d)):
         if n.endswith('.py') and n[:2].isdigit():
@@ -43,8 +43,17 @@ def _finish(d, saved, number, name):
             os.mkdir(saved)
         except OSError:
             pass
+        kept = {}
+        try:
+            with open(saved + '/_host.json') as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            pass
+        if not isinstance(kept, dict):
+            kept = {}
+        kept['slot'] = number                 # the rest (what the compass has learnt) stays
         with open(saved + '/_host.json', 'w') as f:
-            f.write('{"slot": %d}' % number)
+            f.write(json.dumps(kept))
     except OSError:
         pass
     print('DONE')
@@ -108,6 +117,83 @@ def _set(i, v):
         print('DONE')
     except Exception as e:
         print('ERROR %r' % (e,))
+`;
+
+// Python for compass(): the board's own library does the sums (dino/core.py, Compass); this feeds it while
+// the board is turned, lights the back to show how far it has got, and keeps the answer where the host looks.
+const COMPASS = `
+import time, math
+def _cstart():
+    global _hw, _c, _pts, _r
+    try:
+        from dino.core import Compass, Reading
+        from dino.hw_board import Board
+    except ImportError:
+        print('C', json.dumps({'old': True}))
+        return
+    try:
+        _hw
+    except NameError:
+        _hw = Board()
+    if getattr(_hw, 'compass', None) is None:
+        print('C', json.dumps({'none': True}))
+        return
+    _c = Compass()
+    _c.set(getattr(_hw, 'compass_start', (0.0, 0.0, 0.0)))
+    _pts = []
+    _r = Reading()
+    _r.mag = None
+    print('C', json.dumps({'ready': True}))
+def _cturn(seconds):
+    global _pts
+    end, last = time.monotonic() + seconds, _r.mag
+    while time.monotonic() < end:
+        _hw.read(_r)
+        m, s = _r.mag, _r.spin
+        if m is not None and m != last:
+            last = m
+            if s[0] * s[0] + s[1] * s[1] + s[2] * s[2] > 225.0 and _c.add(m):
+                _pts.append(m)
+                if len(_pts) >= 400:        # enough to hold: keep every other one, from the whole time
+                    _pts = _pts[::2]
+        time.sleep(0.005)
+    c, size, ways, err = _c.centre, _c.strength, [0] * 6, 0.0
+    if size > 0:                # which of the board's six directions (nose, tail, back, belly, each face)
+        for p in _pts:          # the Earth's field has pointed along, within 45 degrees
+            f = (p[0] - c[0], p[1] - c[1], p[2] - c[2])
+            d = math.sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2])
+            err += (d - size) ** 2
+            for k in range(3):
+                if abs(f[k]) > 0.7 * d:
+                    ways[2 * k + (f[k] > 0)] += 1
+        err = math.sqrt(err / max(len(_pts), 1))
+    seen = sum(1 for n in ways if n >= 3)
+    lit = min(seen, 5) * 18 // 5
+    _hw.show([(0, 60, 0) if i < lit else (0, 0, 0) for i in range(18)], (30, 30, 30))
+    print('C', json.dumps({'n': len(_pts), 'seen': seen, 'strength': round(size, 1), 'err': round(err, 1), 'centre': [round(v, 1) for v in c]}))
+def _cend(saved=None):
+    _hw.show([(0, 0, 0)] * 18, (0, 0, 0))
+    if saved is None:
+        print('DONE')
+        return
+    try:
+        try:
+            with open(saved + '/_host.json') as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            kept = {}
+        if not isinstance(kept, dict):
+            kept = {}
+        kept['compass'] = [round(v, 1) for v in _c.centre] + [round(_c.strength, 1)]
+        try:
+            os.mkdir(saved)
+        except OSError:
+            pass
+        with open(saved + '/_host.json', 'w') as f:
+            f.write(json.dumps(kept))
+        print('DONE')
+    except OSError as e:
+        print('READONLY' if e.args and e.args[0] == 30 else 'ERROR %r' % (e,))
 `;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -234,6 +320,40 @@ class DinoBoard {
     return hostname || "dino";
   }
 
+  // Teach the compass its own offset while the person rolls the board about (every board's is different, and
+  // without it there is no north). The board lights its back as it goes. progress(r) is called about twice a
+  // second with r = {seen: how many of the board's six directions the Earth's field has pointed along (5 is
+  // enough); n: readings used; strength: the Earth's field found, microtesla, 0 until known; err: how badly the
+  // readings fit, microtesla; centre}. Stops when it has enough and the answer has stopped moving, or after
+  // `seconds` (40). Gives the last r with ok: true if it worked (and has been kept on the board), else
+  // why: "still" (hardly turned), "magnet" (the readings do not fit: something magnetic is near) or "part"
+  // (not turned every way).
+  async compass(progress, seconds) {
+    await this._help();
+    const ask = async code => { const line = (await this.exec(code, 15000)).split("\n").find(l => l.startsWith("C "));
+      if (!line) throw fail("python", "The board did not answer about its compass."); return JSON.parse(line.slice(2)); };
+    if (!this._compassed) { await this.exec(COMPASS); this._compassed = true; }
+    const first = await ask("_cstart()");
+    if (first.old) throw fail("old", "The dinosaur's own program is too old to do this. Press “Update the dinosaur” first.");
+    if (first.none) throw fail("nocompass", "This board's compass chip is not answering.");
+    const end = Date.now() + (seconds || 40) * 1000, past = []; let r;
+    do { r = await ask("_cturn(0.5)");
+      const was = past.length >= 3 ? past[past.length - 3] : null;          // where it thought the middle was 1.5 s ago
+      r.ok = r.seen >= 5 && r.n >= 120 && r.strength > 0 && r.err <= 4 && !!was && Math.hypot(...r.centre.map((v, i) => v - was[i])) < 1.5;
+      past.push(r.centre);
+      if (progress) progress(r);
+    } while (!r.ok && Date.now() < end);
+    if (!r.ok) { r.why = r.n < 25 ? "still" : r.strength <= 0 || r.err > 4 ? "magnet" : "part"; await this.exec("_cend()"); return r; }
+    this._check(await this.exec(`_cend(${JSON.stringify(this.saved)})`));
+    return r;
+  }
+  // What the board has kept about its compass: {strength} (the Earth's field it found, microtesla), or null if
+  // it has never worked it out.
+  async compassKept() {
+    try { const c = JSON.parse(await this.readFile(this.saved + "/_host.json") || "{}").compass;
+      return Array.isArray(c) && c.length === 4 && c[3] >= 20 && c[3] <= 75 ? {strength: c[3]} : null; } catch (e) { return null; }
+  }
+
   async remove(number) { await this._help(); this._check(await this.exec(`_remove(${JSON.stringify(this.dir)}, ${number})`)); }
   // What state the board is in: {writable, drive, quiet, version}
   //   writable: false while it shows its drive to the computer (it cannot change its own files then)
@@ -255,7 +375,7 @@ class DinoBoard {
     await this.stop();
     await this._write("import microcontroller\rmicrocontroller.reset()\r\x04");
     await sleep(300);
-    this._raw = false; this._helped = false; this.gone = true;
+    this._raw = false; this._helped = false; this._compassed = false; this.gone = true;
   }
   // Replace the board's own program: files is [{path: "dino/host.py", bytes: Uint8Array}], version a short string.
   async update(files, version, progress) {
@@ -278,7 +398,7 @@ class DinoBoard {
     this._in = "";
     await this._write("\x02"); await sleep(250);         // ctrl-B: out of the raw prompt, to the ordinary one
     await this._write("\x04");                           // ctrl-D there: soft reboot, which runs code.py
-    this._raw = false; this._helped = false;
+    this._raw = false; this._helped = false; this._compassed = false;
     try { await this._until(s => s.includes("soft reboot"), 3000, "restarting"); } catch (e) { return false; }
     await sleep(200);
     if (this._in.includes(RAW_PROMPT)) throw fail("timeout", "The board did not start its program again. Switch it off and on.");
@@ -312,6 +432,16 @@ DinoBoard.describe = function (source, file) {
     about: doc ? (doc[1] !== undefined ? doc[1] : doc[2]).trim() : "",
   };
 };
+
+// Shared by the behaviours page and the simulator, so the two put a behaviour on the board the same way.
+DinoBoard.COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white"];
+// The behaviour's text with its menu colour changed (or added, if it had none).
+DinoBoard.withColour = (src, colour) => /^COLOUR\s*=.*$/m.test(src) ? src.replace(/^COLOUR\s*=.*$/m, `COLOUR = "${colour}"`)
+  : /^NAME\s*=.*$/m.test(src) ? src.replace(/^(NAME\s*=.*)$/m, `$1\nCOLOUR = "${colour}"`) : `COLOUR = "${colour}"\n` + src;
+// A file name from a behaviour's name: "Jump height" -> "jump_height.py"
+DinoBoard.fileName = name => (String(name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "behaviour") + ".py";
+// True if two behaviours are the same apart from their menu colour and the spaces at the ends of lines.
+DinoBoard.same = (a, b) => { const tidy = s => DinoBoard.withColour(String(s), "x").replace(/[ \t\r]+$/gm, "").trim(); return tidy(a) === tidy(b); };
 
 if (typeof module !== "undefined" && module.exports) module.exports = DinoBoard; else root.DinoBoard = DinoBoard;
 })(typeof self !== "undefined" ? self : this);

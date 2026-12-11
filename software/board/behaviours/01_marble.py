@@ -14,8 +14,10 @@ def update(dino):
     my.speed *= 0.995                            # a little friction
     my.pos += my.speed * dino.dt
     if my.pos < 0 or my.pos > 1:                 # bounce off the ends
-        if abs(my.speed) > 0.3:                  # click for a real knock, not while it rests there
+        if abs(my.speed) > 0.3:                  # a loud click for a hard knock,
             dino.beep(0.02)
+        elif abs(my.speed) > 0.12:               # a softer one for the little bounces after it,
+            dino.tone(2500, 0.02)                # and nothing while it rests there
         my.pos = min(max(my.pos, 0), 1)
         my.speed = -my.speed * 0.6
     dino.leds.fade(0.7)                          # leave a short trail

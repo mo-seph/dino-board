@@ -60,6 +60,14 @@
   <div id="library"><p class="soft">Loading…</p></div>
 
   <h2>Looking after the board</h2>
+  <details id="compassbox"><summary style="font-size:15px; font-weight:400">Compass: teaching it where north is</summary><div class="body">
+    <p>Every dinosaur's compass reads a little differently, and it has to learn its own before Compass, Secret direction and Magnet hunt work properly.
+      It learns by itself whenever it is rolled about, but this does it in one go and tells you that it worked.
+      Do it once for a new dinosaur, and again if it is put in a case, given new batteries, or stops finding north.</p>
+    <p>First move away from magnets, laptops, speakers and steel tables. Press the button, then pick the dinosaur up (the cable can stay in) and roll it slowly
+      round every way: nose over tail, over on to its side, and round like a wheel. Green lights grow along its back as it goes. It takes about fifteen seconds.</p>
+    <div class="row"><button id="compass">Set up the compass</button> <span id="compassnote" class="soft"></span></div>
+  </div></details>
   <details><summary style="font-size:15px; font-weight:400">Drive mode: getting at the board's files</summary><div class="body">
     <p>Normally the dinosaur looks after its own files, so this page can change its behaviours and it can remember scores.
       In drive mode it shows them to the computer instead, as a USB drive called CIRCUITPY, for copying files by hand or changing its software. It cannot do both at once.
@@ -76,19 +84,20 @@
     <div class="row"><button id="setwifi">Send to the board</button></div>
   </div></details>
 </main>
-<script src="board.js"></script>
+<script src="board.js?v=4"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const STD = "../software/board/behaviours/", LIB = "../software/library/", PROGRAM = "../software/board/";
-const COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "white"];
+const COLOURS = DinoBoard.COLOURS, withColour = DinoBoard.withColour, fileName = DinoBoard.fileName;
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
 const css = c => c === "off" ? "transparent" : c;
 const about = text => (text.replace(/^[^:\n]{1,40}:\s*/, "").replace(/([^\n])\n(?!\n)/g, "$1 ") || "It does not say what it does.").replace(/^./, c => c.toUpperCase());
-const withColour = (src, colour) => /^COLOUR\s*=.*$/m.test(src) ? src.replace(/^COLOUR\s*=.*$/m, `COLOUR = "${colour}"`)
-  : /^NAME\s*=.*$/m.test(src) ? src.replace(/^(NAME\s*=.*)$/m, `$1\nCOLOUR = "${colour}"`) : `COLOUR = "${colour}"\n` + src;
-const fileName = name => (name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "behaviour") + ".py";
+// How a behaviour on the dinosaur compares with the list below: "" the same, else a few words to show beside its name.
+const differs = f => { const d = DinoBoard.describe(f.source, f.file), item = catalogue.find(i => i.d.name === d.name);
+  return !catalogue.length ? "" : !item ? "your own" : DinoBoard.same(item.source, f.source) ? "" : "changed, or an older version"; };
 
+let compass;                    // undefined: not read; null: this dinosaur has never set its compass up; {strength}
 let board = null, busy = false, info = null, mine = null, catalogue = [], latest = null;   // mine: {number: {file, source}} once read
 
 function say(text, bad) { $("status").textContent = text || ""; $("status").className = bad ? "bad" : "soft"; }
@@ -112,6 +121,7 @@ async function work(what, fn) {
   } catch (e) {
     if (e.name === "NotFoundError") say("");                                       // the list was closed without choosing
     else if (e.code === "readonly") { say("The dinosaur is in drive mode, so nothing on it can be changed. Use “Put it back to normal” first.", true); try { await board.restart(); } catch (e2) {} }
+    else if (e.code === "old" || e.code === "nocompass") { say(e.message, true); try { await board.restart(); } catch (e2) {} }
     else { say(e.code === "timeout" ? "The dinosaur did not answer. Is it plugged in and switched on? If it has only just been plugged in or restarted, wait half a minute and try again."
         : "That did not work: " + e.message, true);
       try { if (board && board.close) await board.close(); } catch (e2) {} board = null; }
@@ -124,6 +134,7 @@ async function read(b) {
   info = await b.info();
   mine = {};
   for (const f of await b.list()) mine[f.number] = f;
+  compass = await b.compassKept();
 }
 const connect = () => work("Reading the dinosaur…", async b => { await read(b); return "Connected. This is what is on it."; });
 
@@ -135,6 +146,8 @@ function render() {
   $("drivemode").style.display = on && !info.writable ? "" : "none";
   $("old").style.display = on && info.writable && latest && info.version !== latest.version ? "" : "none";
   $("back").textContent = ""; $("mine").textContent = "";
+  $("compassnote").textContent = !on || compass === undefined ? "" : compass ? `This dinosaur's compass is set up (it measured the Earth's pull as ${Math.round(compass.strength)} microtesla).`
+    : "This dinosaur's compass has not been set up yet.";
   if (on) {
     $("sound").textContent = info.quiet === null ? "Sound: (this board's program is too old to switch it)" : info.quiet ? "Sound is off: turn it on" : "Sound is on: turn it off";
     $("sound").disabled = busy || info.quiet === null;
@@ -144,13 +157,17 @@ function render() {
         onclick: () => { const t = $("light" + n); if (t) { t.open = true; t.scrollIntoView({behavior: "smooth", block: "center"}); } }}));
       if (!f) continue;
       let colour = d.colour;
-      const body = el("div", {className: "body"}, el("p", {textContent: about(d.about)}));
+      const odd = differs(f);
+      const body = el("div", {className: "body"}, el("p", {textContent: about(d.about)}),
+        odd === "your own" ? el("p", {className: "soft", textContent: "This one is not in the list below: it was written or renamed by someone. It is only on the dinosaur, so keep a copy if it matters."})
+        : odd ? el("p", {className: "soft", textContent: "This is not the same as the one in the list below: it has been edited (in the simulator, say), or the list has a newer version. To get the list's version, find it below and press “Put it on my dinosaur”."}) : null);
       if (info.writable) body.append(
         el("div", {className: "row"}, el("span", {className: "soft", textContent: "Its colour:"}), swatches(COLOURS.includes(d.colour) ? d.colour : null, c => { colour = c; }),
           el("button", {textContent: "Change colour", onclick: () => put(n, f.file.replace(/^\d+_/, ""), withColour(f.source, colour), d.name)})),
         el("div", {className: "row"}, el("button", {textContent: "Take it off the dinosaur", onclick: () => confirm(`Take ${d.name} off light ${n}?`) &&
           work("Taking it off…", async b => { await b.remove(n); delete mine[n]; return `Light ${n} is empty.`; })})));
-      $("mine").append(el("details", {id: "light" + n}, el("summary", {}, el("span", {className: "n", textContent: n}), el("span", {className: "dot", style: "background:" + css(d.colour)}), el("span", {textContent: d.name})), body));
+      $("mine").append(el("details", {id: "light" + n}, el("summary", {}, el("span", {className: "n", textContent: n}), el("span", {className: "dot", style: "background:" + css(d.colour)}), el("span", {textContent: d.name}),
+        odd ? el("span", {className: "tag", textContent: odd}) : null), body));
     }
     if (!Object.keys(mine).length) $("mine").append(el("p", {className: "soft", textContent: "There are no behaviours on it. Choose some from the list below."}));
   }
@@ -187,7 +204,7 @@ function drawLibrary() {
         if (now && DinoBoard.describe(now.source, now.file).name !== d.name && !confirm(`Light ${n} has ${DinoBoard.describe(now.source, now.file).name} on it. Replace it with ${d.name}?`)) return;
         put(n, fileName(d.name), withColour(item.source, colour), d.name); }})));
     box.append(el("details", {open: open.has(item.file)}, el("summary", {}, el("span", {className: "dot", style: "background:" + css(d.colour)}), el("span", {textContent: d.name}),
-      onBoard ? el("span", {className: "tag", textContent: "on light " + onBoard.number}) : null), body));
+      onBoard ? el("span", {className: "tag", textContent: "on light " + onBoard.number + (DinoBoard.same(item.source, onBoard.source) ? "" : " (changed, or older)")}) : null), body));
     box.lastChild.dataset.file = item.file;
   }
   if (!catalogue.length) box.append(el("p", {className: "soft", textContent: "Loading…"}));
@@ -219,6 +236,14 @@ $("update").onclick = () => work("Fetching the newest program…", async b => {
   await b.update(files, latest.version, (i, n, path) => say(`Updating the dinosaur: ${i} of ${n} (${path})…`));
   info.version = latest.version;
   return "The dinosaur's program is up to date, and it has restarted.";
+});
+$("compass").onclick = () => work("Getting the compass ready…", async b => {
+  const r = await b.compass(p => say(p.n < 5 ? "Pick the dinosaur up and roll it slowly round every way…"
+    : `Keep turning it every way: nose over tail, on to its side, round like a wheel… (${Math.min(p.seen, 5)} of 5 done)`));
+  if (r.ok) { compass = {strength: r.strength}; return `The compass is set up: it measured the Earth's pull as ${Math.round(r.strength)} microtesla (25 to 65 is normal). Lying flat with Compass running, a green eye means the nose points north.`; }
+  return "The compass was NOT set up: " + (r.why === "still" ? "the dinosaur did not feel itself being turned. Press the button, then pick it up and roll it about."
+    : r.why === "magnet" ? "its readings did not fit together, which means something magnetic is close by (a magnet, a laptop, a speaker, a steel table). Move away from it and try again."
+    : "it was not turned every way. Try again, and turn it right over as well as round.");
 });
 $("setwifi").onclick = () => work("Sending the Wi-Fi details…", async b => {
   const name = await b.wifi($("ssid").value.trim(), $("wifipass").value, $("hostname").value.trim()); $("wifipass").value = "";

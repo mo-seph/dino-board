@@ -25,7 +25,7 @@ def update(dino):            # called about 30 times a second
     my.speed += dino.accel.x * 2.0 * dino.dt
     my.pos += my.speed * dino.dt
     if my.pos < 0 or my.pos > 1:
-        if abs(my.speed) > 0.3:      # click for a real knock, not while it rests at an end
+        if abs(my.speed) > 0.12:     # click for a real knock, not while it rests at an end
             dino.beep(0.02)
         my.pos = min(max(my.pos, 0), 1)
         my.speed = -my.speed * 0.6
@@ -119,7 +119,7 @@ The slider also has:
 | `dino.shaken` | True for one `update` when a shake starts |
 | `dino.tapped` | True for one `update` when it is tapped or knocked |
 | `dino.still` | Seconds since it last moved |
-| `dino.falling` | True while it is in free fall (dropped, thrown, or held by someone in mid-jump) |
+| `dino.falling` | True while it is in free fall (dropped, thrown, or held by someone in mid-jump). It ends at the bump of landing, or a tenth of a second after a soft one |
 | `dino.airtime` | How long the last free fall lasted, in seconds |
 
 ## The world around it
@@ -133,8 +133,19 @@ The slider also has:
 | `dino.zero_height()` | Call it to make "here" zero |
 | `dino.light` | 0 (dark) to 1 (bright daylight), measured at the nose |
 | `dino.lux` | The same in lux |
-| `dino.heading` | Compass direction the nose points, 0 to 360 degrees, 0 = north. Needs the board held flat |
-| `dino.magnet` | Strength of the magnetic field in microtesla. The Earth alone is 25 to 65; a magnet nearby is far more |
+| `dino.heading` | Compass direction the nose points, 0 to 360 degrees, 0 = north. Works at any tilt except nose straight up or down; best held level |
+| `dino.magnet` | Strength of the magnetic field in microtesla. The Earth alone is 25 to 65; a magnet nearby is far more. Measured in the tail, where the compass chip is |
+| `dino.field.x`, `.y`, `.z` | The field itself, in microtesla, along the nose, the back and out of the picture side |
+
+The compass chip reads the Earth's field plus a fixed field from the board itself, which has to be taken
+off. The host works that out by itself whenever the board is being turned about, and keeps it; a board
+that has just been made, or has had its cell changed, is right after about ten seconds of being rolled
+round in every direction.
+The current in the LEDs makes a small field too (up to a quarter of the Earth's with the whole back
+bright); the board takes that off as well, so a behaviour can use the compass and the lights together.
+A magnet, a laptop or a steel table nearby still fools it: nothing can be done about those.
+The website's behaviours page has a **Set up the compass** button that does the rolling about in one go
+and says whether it worked.
 
 ## Sound
 
@@ -175,8 +186,11 @@ Not in the first version. Named here so behaviours can be written with them in m
   from 1 in code too, which is friendlier to people and odd to every model and programmer.
 - **Compass with the LEDs lit.** LED current makes its own magnetic field. The host may have to read
   the compass in dim moments, or `dino.heading` will wander when the lights are bright.
+- **Compass directions.** Which way round the chip's three axes go was measured on 2026-12-11 against
+  the gyroscope; that heading 0 is north (not south) rests on the field pointing down, north of the
+  equator, and has not been checked against a real compass.
 - **`dino.height`.** The sensor's maker claims resolution of a few centimetres; what it does in a
   draughty room is not known.
-- **`dino.tapped` and `dino.falling`.** Both come from the motion sensor's own detectors; thresholds
-  will need tuning on the real board.
+- **`dino.tapped`.** Its threshold has only been tuned in the simulator. (`dino.falling` was tuned on a
+  recording of real jumps on 2026-12-11.)
 - **Buzzer.** Its loudness away from its own pitch (4 kHz) is not known.

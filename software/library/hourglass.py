@@ -1,12 +1,13 @@
 """Hourglass: stand the dinosaur on its nose or its tail and sand made of light trickles down, two
 minutes from top to bottom: time to brush your teeth. Turn it over to fill it again; lay it down to
-pause. While it lies down, slide a finger along the back to choose 1 to 18 minutes, one light for each
-minute. When the sand runs out it beeps and flashes."""
+pause. While it lies down, slide a finger along the back to choose how long: one light for every
+10 seconds, up to 3 minutes. When the sand runs out it beeps and flashes."""
 NAME = "Hourglass"
 COLOUR = "orange"
 SAND = (255, 140, 10)
 HALF = 9                         # LEDs in each half of the glass
 STEADY = 0.3                     # seconds it must stay the same way up before we believe it
+PER_LIGHT = 10                   # seconds of sand for each light chosen
 
 
 def whole(v, lo, hi, default):
@@ -17,12 +18,12 @@ def whole(v, lo, hi, default):
 
 def init(dino):
     my = dino.my
-    my.minutes = whole(dino.saved.get("minutes", 2), 1, 18, 2)
+    my.lights = whole(dino.saved.get("lights", 12), 1, 18, 12)        # 12 lights: two minutes
     my.pose, my.pose_for = dino.up, 0.0
     my.top = None                # "nose" or "tail": the end that was up when the glass was filled
     my.left = 1.0                # how much sand is still in the top half, 0 to 1
     my.alarm = 0.0               # seconds of beeping and flashing still to go
-    my.choosing = 0.0            # seconds left to show the chosen minutes
+    my.choosing = 0.0            # seconds left to show the chosen time
     my.tick_at = 0.0             # no clicks before this time
 
 
@@ -60,14 +61,14 @@ def update(dino):
             my.tick_at = dino.time + 0.5
     running = standing and my.left > 0
     if running:
-        my.left -= dino.dt / (my.minutes * 60)
+        my.left -= dino.dt / (my.lights * PER_LIGHT)
         if my.left <= 0:
             my.left, my.alarm = 0.0, 2.0
-    if not standing and dino.slider.touched:     # lying down: choose the minutes, start afresh
+    if not standing and dino.slider.touched:     # lying down: choose how long, start afresh
         m = min(max(dino.slider.led + 1, 1), 18)
-        if m != my.minutes:
-            my.minutes = m
-            dino.saved["minutes"] = m
+        if m != my.lights:
+            my.lights = m
+            dino.saved["lights"] = m
             if dino.time >= my.tick_at:
                 dino.tone(1500 + 150 * m, 0.02)
                 my.tick_at = dino.time + 0.12
@@ -82,9 +83,9 @@ def update(dino):
         dino.eye = "white" if flash else "off"
         if dino.every(0.5):
             dino.beep(0.15)
-    elif my.choosing > 0 or my.top is None:      # show the minutes: one light each
+    elif my.choosing > 0 or my.top is None:      # show the time chosen: one light for 10 seconds
         my.choosing -= dino.dt
-        dino.leds.bar(my.minutes / 18, "cyan")
+        dino.leds.bar(my.lights / 18, "cyan")
         dino.eye = (0, 60, 60)
     else:
         draw(dino, running, 1.0 if running else 0.35)

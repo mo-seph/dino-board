@@ -46,9 +46,9 @@ def test_library_hourglass_trickles_pauses_and_turns():
     rig = library_rig("hourglass")
     try:
         my, px = rig.host.dino.my, lambda: rig.hw.pixels
-        rig.i.accel = (0, 0, 1)                                    # lying flat: it shows the minutes
+        rig.i.accel = (0, 0, 1)                                    # lying flat: it shows the time, a light for 10 s
         rig.frames(5)
-        assert rig.lit() == 2 and my.minutes == 2
+        assert rig.lit() == 12 and my.lights == 12                 # two minutes
         rig.i.accel = (1, 0, 0)                                    # stood on its nose: the head is the top
         rig.seconds(1)
         assert my.top == "nose" and my.left > 0.99
@@ -68,13 +68,16 @@ def test_library_hourglass_trickles_pauses_and_turns():
         rig.seconds(1)
         assert my.top == "tail" and my.left > 0.99 and my.alarm == 0
         assert sum(bright(p) for p in px()[9:]) > 4 * sum(bright(p) for p in px()[:9])
-        rig.i.accel = (0, 0, 1)                                    # lie it down and choose five minutes
+        rig.i.accel = (0, 0, 1)                                    # lie it down and choose fifty seconds
         rig.seconds(0.5)
         touch_back(rig, 4 / 17)
-        assert my.minutes == 5 and rig.host.dino.saved["minutes"] == 5 and rig.lit() == 5
+        assert my.lights == 5 and rig.host.dino.saved["lights"] == 5 and rig.lit() == 5
         rig.i.accel = (1, 0, 0)
         rig.seconds(31)
-        assert 0.89 < my.left < 0.91                               # 30 s of 5 minutes gone
+        assert 0.37 < my.left < 0.41                               # 30 s of 50 gone
+        notes = len(rig.hw.notes)
+        rig.seconds(21)
+        assert my.left == 0 and len(rig.hw.notes) > notes          # and it runs out on time
     finally:
         rig.close()
 
@@ -357,6 +360,7 @@ def test_library_binary_counter():
         for _ in range(5):
             rig.tap("tail")
         assert my.n == 5 and lit().endswith("000101") and lit().count("1") == 2
+        assert sum(1 for p in rig.hw.pixels if max(p) > 0) == 2    # the empty places are dark, not dim
         rig.tap("front_flipper")
         assert my.n == 10 and lit().endswith("001010")
         rig.tap("rear_flipper")
@@ -384,6 +388,7 @@ def test_library_binary_counter():
         rig.tap("tail")                                            # past the top: back to 0
         assert my.n == 0
         rig.seconds(2)
-        assert rig.hw.eye == (0, 0, 0)
+        assert all(max(p) == 0 for p in rig.hw.pixels)             # 0: every light out,
+        assert rig.hw.eye[0] == 0 and rig.hw.eye[1] > 0            # and a faint green eye to show it is alive
     finally:
         rig.close()

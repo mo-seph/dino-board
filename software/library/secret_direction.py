@@ -1,15 +1,17 @@
-"""Secret direction: the dinosaur is thinking of a secret direction. Hold it flat, picture side up,
-and turn round slowly: the lights grow and go red and the ticks speed up as its nose gets close. Keep
-it pointing there until it cheers. How many can you find in two minutes? Touch the tail to play again."""
+"""Secret direction: the dinosaur is thinking of a secret direction. Hold it level and turn round
+slowly: the lights grow and go red as its nose gets close, and it starts to tick when it is nearly
+there. Keep it pointing there until it cheers. How many can you find in two minutes? Touch the tail
+to play again."""
 import math
 import random
 
 NAME = "Secret direction"
 COLOUR = "pink"
 ROUND = 120                      # seconds in a game
-CLOSE = 12                       # degrees either side of the secret that count as found
-HOLD = 1.0                       # seconds to hold it there
-PARTY = 1.5                      # seconds of cheering
+CLOSE = 15                       # degrees either side of the secret that count as found
+WARM = 45                        # degrees either side at which it starts to tick
+HOLD = 0.8                       # seconds to hold it there
+PARTY = 1.2                      # seconds of cheering
 
 
 def init(dino):
@@ -17,6 +19,7 @@ def init(dino):
     my.s = math.sin(math.radians(dino.heading))       # smoothed heading, as a point on a circle
     my.c = math.cos(math.radians(dino.heading))
     my.near = 0.0
+    my.tick = 0.0                # seconds until the next tick
     my.secret = None             # chosen on the first update, when the compass has been read
 
 
@@ -40,12 +43,11 @@ def update(dino):
         if my.secret is not None:
             dino.beep(0.05)
         new_game(dino)
-    k = min(dino.dt / 0.3, 1)
+    k = min(dino.dt / 0.2, 1)
     a = math.radians(dino.heading)
     my.s += (math.sin(a) - my.s) * k
     my.c += (math.cos(a) - my.c) * k
     heading = math.degrees(math.atan2(my.s, my.c)) % 360
-    dino.brightness = 0.2                              # dim lights keep the compass steady
 
     if my.over:                                        # show the score until the tail is touched
         dino.leds.bar(my.found / 18.0, "green")
@@ -63,21 +65,20 @@ def update(dino):
         dino.tone(2000, 0.4)
         return
 
-    if my.party > 0:
+    if my.party > 0:                                   # found one: a rainbow and two rising notes
+        before = my.party
         my.party -= dino.dt
         for i in range(18):
             dino.leds[i] = dino.hsv(i / 18.0 + dino.time, 1, 0.8)
         dino.eye = dino.hsv(dino.time * 2)
-        if dino.every(0.2) and my.party > PARTY - 0.7:
-            dino.tone(2500 + 2000 * (1 - my.party / PARTY), 0.08)
+        if before > PARTY - 0.2 >= my.party:
+            dino.tone(3600, 0.15)
         if my.party <= 0:
             my.secret = pick(heading)
         return
 
-    flat = dino.accel.z > 0.85 and dino.shake < 0.3
-    if not flat:
-        dino.leds.clear()
-        dino.eye = dino.mix("off", "orange", 0.4 * dino.wave(1.5))     # "lay me flat"
+    if abs(dino.accel.x) > 0.8:                        # nose straight up or down: it points nowhere. Wait
+        dino.eye = (40, 20, 0)
         my.on = 0.0
         return
     off = abs((heading - my.secret + 180) % 360 - 180)                  # 0 on target, 180 facing away
@@ -90,9 +91,12 @@ def update(dino):
     else:
         my.on = 0.0
         dino.eye = "off"
+    my.tick -= dino.dt
     if my.on >= HOLD:
         my.found += 1
         my.on = 0.0
         my.party = PARTY
-    elif dino.every(0.8 - 0.65 * my.near):
-        dino.tone(1500 + 2500 * my.near, 0.02)
+        dino.tone(2600, 0.12)
+    elif off < WARM and my.tick <= 0:                  # nearly there: a quiet tick, quicker when closer
+        dino.tone(2000, 0.02)
+        my.tick = 0.4 + 0.6 * off / WARM

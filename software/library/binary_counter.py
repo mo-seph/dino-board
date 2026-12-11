@@ -1,8 +1,8 @@
 """Binary counter: the lights show a number in binary. Each light is worth double the one after it: the
 tail light is 1, the next 2, then 4, 8, 16 and so on; add up the lit ones. Touch the tail to add one,
 the rear flipper to take one away, the front flipper to double it. Hold the tail or rear flipper to
-count fast. Hold both flippers together for a second to go back to 0. The eye blinks when it goes past
-the end."""
+count fast. Hold both flippers together for a second to go back to 0. The eye blinks red when it goes
+past the end."""
 NAME = "Binary counter"
 COLOUR = "green"
 BITS = 18
@@ -63,9 +63,9 @@ def update(dino):
         if (my.n >> bit) & 1:
             dino.leds[i] = dino.hsv(bit / 22.0, 1, fading)    # each place has its own colour
         else:
-            dino.leds[i] = (12, 12, 12)          # an empty place, just visible
+            dino.leds[i] = "off"                 # an empty place
     if my.blink > 0:
         my.blink -= dino.dt
         dino.eye = "red" if int(my.blink * 6) % 2 == 0 else "off"
     else:
-        dino.eye = "off"
+        dino.eye = (0, 25, 0)                    # so that 0, with every light out, still looks alive

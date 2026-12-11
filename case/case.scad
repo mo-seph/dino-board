@@ -4,6 +4,7 @@
 // down beside the board's edge.
 //
 //   mode = "case"     the case
+//   mode = "body" / "eye" / "leds"   the finished case (dino_case.stl) cut into three pieces for three colours
 //   mode = "check"    whatever of the case lies inside the board, a part or the cell (should be nothing)
 //   mode = "fit"      the case with the board, parts and cell in it, for pictures
 //   mode = "half"     the case cut along the body, for pictures
@@ -27,7 +28,7 @@ shroud_r = [3.5, 4.5];   // a tube round the eye LED, so its light stays in the 
 shroud_z = 1.9;          // how far above the board the eye's tube stops
 block_z = 0.5;           // and the blocks that hold the cell (no parts under them)
 lintel_z = 3.9;          // solid above this, behind the belly wall, over the USB socket and the switch
-pupil = [0.9, 3.8];
+pupil = [0.9, 3.8];       // the slit, as a separately coloured piece (the sculpting and the thick wall are make_case.py's)
 guide_r = 2.2;
 guide_z = 2.2;         // the buttons are 1.6 mm tall
 
@@ -40,6 +41,26 @@ module hang2d() {        // things that hang from the roof into the hollow
     ring(eye, shroud_r[0], shroud_r[1]);
 }
 module blocks2d() for (r = blocks) rect(r);
+// A buttress on each of the cell's holders, on the side away from the cell: upright up to z0, then leaning
+// out at holder_slope from upright until it meets the roof. h = [x0, y0, x1, y1, dx, dy, z0]
+module buttresses() for (h = holders) {
+    lean = BIG * tan(holder_slope);
+    hull() {
+        translate([0, 0, h[6]]) linear_extrude(e) rect(h);
+        translate([0, 0, h[6] + BIG]) linear_extrude(e) hull() { rect(h); translate([h[4] * lean, h[5] * lean]) rect(h); }
+    }
+}
+// Each boss widens at 45 degrees into the roof, starting boss_flare below the lowest ceiling near it
+module flares() for (i = [0 : len(bosses) - 1]) translate([bosses[i][0], bosses[i][1], boss_zf[i]]) {
+    cylinder(h = boss_flare, r1 = boss_rs[i], r2 = boss_rs[i] + boss_flare);
+    translate([0, 0, boss_flare - e]) cylinder(h = BIG, r = boss_rs[i] + boss_flare);
+}
+// where the buttresses and flares may not go: every part with its gap and air, and the cell's pocket
+module keepout() {
+    for (b = part_solids) translate([b[0] - part_gap, b[1] - part_gap, -1])
+        cube([b[2] - b[0] + 2 * part_gap, b[3] - b[1] + 2 * part_gap, b[4] + part_air + 1]);
+    translate([pocket[0], pocket[1], -1]) cube([pocket[2] - pocket[0], pocket[3] - pocket[1], cell[4] + 0.3 + 1]);
+}
 module guides2d() for (c = buttons) translate(c) circle(guide_r);   // a tube down to each button, to steer a pin
 module cav_raw2d() difference() {
     intersection() {
@@ -51,7 +72,7 @@ module cav_raw2d() difference() {
         slot2d();
         past_cut(end_wall);
     }
-    for (c = bosses) translate(c) circle(boss_r);
+    for (i = [0 : len(bosses) - 1]) translate(bosses[i]) circle(boss_rs[i]);
     hang2d();
     blocks2d();
     guides2d();
@@ -94,6 +115,9 @@ module shell() difference() {
         translate([usb_x - 9, belly_y - slot, lintel_z]) cube([switch_x + 6 - usb_x + 9, 4.8, BIG]);
         // two bars across the roof that come down to just over the cell, so it cannot rattle up and down
         for (x = [cell[0] + 7, cell[2] - 9.5]) translate([x, cell[1] - 3, cell[4] + 0.3]) cube([2.5, cell[3] - cell[1] + 6, BIG]);
+        difference() { union() { buttresses(); flares(); } keepout(); }
+        // over the eye the ceiling is a surface of its own (below)
+        translate([eye[0], eye[1], -1]) cylinder(r = eye_r + 0.5, h = BIG);
     }
     // the solid places stand 0.3 mm off the board, so it seats on the ledge and the two bosses
     // (grown by a hair so that no skin is left where two cuts would otherwise share a face)
@@ -107,11 +131,10 @@ module shell() difference() {
             intersection() { polygon(p); offset(r = rim - thin) board2d(); }
         top(thin);
     }
-    // the eye: a thin window, with the slit pupil left thick so it shows dark when lit
-    difference() {
-        intersection() { linear_extrude(BIG) translate(eye) circle(eye_r); top(eye_wall); }
-        linear_extrude(BIG) translate(eye) square(pupil, center = true);
-    }
+    // the eye: the wall thins smoothly to eye_wall over the LED and stays thick under the slit pupil. Its
+    // ceiling is a surface of its own (build/eye.stl, see eye_solid in make_case.py), not the outer surface
+    // moved down: that left slivers round the eyeball's edge
+    intersection() { translate([eye[0], eye[1], -e]) cylinder(r = eye_r + 0.55, h = BIG); import("build/eye.stl", convexity = 6); }
     for (c = bosses) translate([c[0], c[1], -e]) cylinder(d = insert_d, h = insert_depth);
     for (c = buttons) translate([c[0], c[1], -1]) cylinder(d = button_d, h = BIG);
     translate([nostril[0], nostril[1], -1]) cylinder(d = nostril_d, h = BIG);
@@ -129,7 +152,17 @@ module contents(grow = 0) {
     color("silver") translate([cell[0], cell[1], 0]) cube([cell[2] - cell[0], cell[3] - cell[1], cell[4]]);
 }
 
+// the pieces for printing in three colours
+module done() import("dino_case.stl", convexity = 10);
+module eye_zone() translate([0, 0, -BIG]) linear_extrude(2 * BIG) translate(eye)
+    difference() { circle(eye_ball); square(pupil, center = true); }
+// one strip along the spine that takes in every LED's pocket and the thin walls round it
+module led_zone() translate([0, 0, -BIG]) linear_extrude(2 * BIG) offset(r = -2.2) offset(r = 3.0) for (p = led_pockets) polygon(p);
+
 if (mode == "case") case();
+if (mode == "body") difference() { done(); eye_zone(); led_zone(); }
+if (mode == "eye") intersection() { done(); eye_zone(); }
+if (mode == "leds") intersection() { done(); led_zone(); }
 if (mode == "check") intersection() { case(); contents(0.15); }
 if (mode == "fit") { case(); contents(); }
 if (mode == "half") intersection() { case(); translate([0, -55, -5]) cube([300, 300, 60]); }

@@ -27,7 +27,7 @@ import sys
 import numpy as np
 from matplotlib.path import Path
 from scipy.interpolate import CubicSpline, PchipInterpolator
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, minimum_filter
 from scipy.spatial import cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,7 +44,9 @@ P = dict(
     thin=0.6,            # wall beside and above each spine LED
     led_floor=0.6,       # floor of each LED pocket, the part that glows on the bare face of the board
     eye_wall=0.6,        # wall over the eye LED
-    eye_r=2.9,           # radius of the thin window over the eye
+    eye_r=2.9,           # the wall over the eye is thin out to about here, then thickens to the roof's thickness
+    eye_ball=3.05,       # radius of the raised eyeball (and of the eye as a separately coloured part)
+    eye_min=0.75,        # no wall of the eye is thinner than this measured sideways (two lines of a 0.4 mm nozzle)
     tail_gap=10.0,       # the case ends this far from the temperature sensor, across the tail fin's upper lobe
     end_wall=1.6,
     fillet=2.0,          # rounding of the top outer edge
@@ -52,7 +54,11 @@ P = dict(
     part_air=0.5,        # least air wanted above every part
     insert_d=3.2,        # hole for an M2 heat-set insert
     insert_depth=4.2,
-    boss_r=2.8,          # no copper within 2.8 mm of a mounting hole's centre
+    boss_r=3.6,          # 2.0 mm of wall round the insert (was 2.8; the first prints' bosses were too slight)
+    boss_r_snout=3.2,    # ... but 1.6 mm at the snout's boss: RESET's button is 4.1 mm from that hole's centre
+    boss_flare=2.5,      # each boss widens by this much, at 45 degrees, where it meets the roof
+    holder_slope=30,     # the cell's holders have a buttress on the side away from the cell: degrees from upright
+    holder_z0=2.0,       # ... which starts this far above the board, over the small parts
     button_d=2.0,        # holes over RESET and BOOT
     nostril_d=2.2,       # hole over the light sensor at the nose
     battery=(109.5, 46.75, 142.5, 67.25),   # board X0, Y0, X1, Y1: pocket for the cell, 0.5 mm clear all round
@@ -261,7 +267,7 @@ def surface(board):
     ex, ey = e['x'], e['y']
     r = np.hypot(X - ex, Y - ey)
     z -= 0.55 * np.exp(-((r - 3.6) / 0.6) ** 2)                                        # socket
-    z += 0.6 * np.sqrt(np.clip(1 - (r / 3.05) ** 2, 0, 1))                             # eyeball
+    z += 0.6 * np.sqrt(np.clip(1 - (r / P['eye_ball']) ** 2, 0, 1))                    # eyeball
     z += 0.5 * (1 - sstep(0.3, 0.6, np.abs(X - ex))) * (1 - sstep(1.6, 2.1, np.abs(Y - ey)))   # slit pupil
 
     for pts, amp, width in ((BROW, 0.8, 0.95), (SKULL_BACK, -0.4, 0.6)):
@@ -322,7 +328,41 @@ def write_stl(path, tris):
 
 def top_solid(surf, path, floor=-8.0):
     """Everything under the outer surface, down to `floor`, as a closed solid in model coordinates."""
-    xs, ys, z = surf['xs'], -surf['ys'][::-1], surf['z'][::-1]                 # model y = -board Y, rows ascending
+    height_solid(surf['xs'], surf['ys'], surf['z'], path, floor)
+
+
+def eye_solid(surf, path):
+    """Everything under the ceiling of the hollow over the eye, as a solid for case.scad to take away.
+
+    The first two versions made the eye's thin window by moving the outer surface straight down 0.6 mm
+    inside an upright cylinder. Where the surface is steep (the eyeball's edge, the socket round it, the
+    raised pupil) that leaves walls far thinner than 0.6 mm measured sideways, and a printer lays them down
+    as slivers. Here the ceiling is worked out from the lowest outer surface within eye_min in any
+    direction, so the wall is at least eye_wall thick up and down and eye_min sideways, and its thickness
+    grows smoothly from eye_wall over the eye to the roof's thickness round it: there is no upright step.
+    Under the pupil it is the roof's thickness below the eyeball, not counting the raised slit, so the slit
+    shows dark when the eye is lit. At the patch's rim it is exactly the hollow's own ceiling."""
+    ex, ey = surf['eye']
+    xs, ys = surf['xs'], surf['ys']
+    half = P['eye_r'] + 2.0
+    ix, iy = np.where(np.abs(xs - ex) <= half)[0], np.where(np.abs(ys - ey) <= half)[0]
+    n = int(round(P['eye_min'] / P['pitch']))
+    pad = n + 2
+    gx, gy = slice(ix[0] - pad, ix[-1] + 1 + pad), slice(iy[0] - pad, iy[-1] + 1 + pad)
+    a = np.arange(-n, n + 1)
+    low = minimum_filter(surf['z'][gy, gx], footprint=np.hypot(*np.meshgrid(a, a)) <= n + 0.01)[pad:-pad, pad:-pad]
+    z = surf['z'][iy[0]:iy[-1] + 1, ix[0]:ix[-1] + 1]
+    X, Y = np.meshgrid(xs[ix], ys[iy])
+    r = np.hypot(X - ex, Y - ey)
+    low = lerp(low, z, sstep(P['eye_r'] + 0.1, P['eye_r'] + 0.5, r))
+    pupil = (1 - sstep(0.45, 0.9, np.abs(X - ex))) * (1 - sstep(1.9, 2.4, np.abs(Y - ey)))
+    thin = (1 - sstep(P['eye_r'] - 0.5, P['eye_r'] + 0.1, r)) * (1 - pupil)             # 1 = eye_wall, 0 = roof
+    height_solid(xs[ix], ys[iy], low - P['roof'] + (P['roof'] - P['eye_wall']) * thin, path, -8.0)
+
+
+def height_solid(xs, ys, z, path, floor):
+    """Everything under the heights z (rows = board Y, columns = X), down to `floor`, as a closed solid."""
+    xs, ys, z = xs, -ys[::-1], z[::-1]                                         # model y = -board Y, rows ascending
     ny, nx = z.shape
     Xm, Ym = np.meshgrid(xs, ys)
     V = np.dstack([Xm, Ym, z])
@@ -374,15 +414,33 @@ def scad_data(board, surf, path):
     # area that has no parts.
     bx0, by0, bx1, by1 = P['battery']
     ym = (by0 + by1) / 2
-    blocks = [box(bx0 + 3.5, by0 - 5.0, bx0 + 13.5, by0), box(bx1 - 13.5, by0 - 5.0, bx1 - 3.5, by0),     # spine side
-              box(bx0 + 3.5, by1, bx0 + 13.5, by1 + 3.75), box(bx1 - 15.5, by1, bx1 - 3.5, by1 + 3.75),   # belly side
-              box(bx1, ym - 7.0, bx1 + 5.0, ym + 7.0),                                                    # head end
-              # tail end, at the corners: the plug and its wires are in the middle, the solder jumper SJ1
-              # is left uncovered, and the belly one runs into the boss at H2
-              box(bx0 - 4.5, by0 + 1.75, bx0, by0 + 5.95), box(bx0 - 3.5, by1 - 4.65, bx0, by1 - 0.25),
-              # webs from the belly wall to the cell's blocks, either side of the USB socket: the one at
-              # X = 133.8 backs the pillar between the USB hole and the switch
-              box(132.7, by1 + 3.7, 134.9, 78.8), box(115.6, by1 + 3.7, 117.4, 78.8)]
+    # each holder: its box on the board, the board direction away from the cell, and the height above the
+    # board at which its buttress starts. On the spine side one holder 8 mm thick (the first prints' pair,
+    # 5 mm thick with a gap between, snapped off). On the belly side the buttress starts above the USB
+    # socket and runs into the solid over it.
+    z0 = P['holder_z0']
+    held = [((bx0 + 3.5, by0 - 8.0, bx1 - 3.5, by0), (0, -1), z0),                                        # spine side
+            ((bx0 + 3.5, by1, bx0 + 13.5, by1 + 3.75), (0, 1), 4.0), ((bx1 - 15.5, by1, bx1 - 3.5, by1 + 3.75), (0, 1), 4.0),
+            ((bx1, ym - 7.0, bx1 + 5.0, ym + 7.0), (1, 0), z0),                                           # head end
+            # tail end, at the corners: the plug and its wires are in the middle, the solder jumper SJ1
+            # is left uncovered, and the belly one runs into the boss at H2
+            ((bx0 - 4.5, by0 + 1.75, bx0, by0 + 5.95), (-1, 0), z0), ((bx0 - 3.5, by1 - 4.65, bx0, by1 - 0.25), (-1, 0), z0)]
+    blocks = [box(*b) for b, _, _ in held]
+    holders = [box(*b) + [dx, -dy, zb] for b, (dx, dy), zb in held]
+    # webs from the belly wall to the cell's holders, either side of the USB socket: the one at
+    # X = 133.8 backs the pillar between the USB hole and the switch
+    blocks += [box(132.7, by1 + 3.7, 134.9, 78.8), box(115.6, by1 + 3.7, 117.4, 78.8)]
+    for b, _, _ in held:                                 # nothing that stands up may be under a holder
+        for p in board['parts']:
+            x0, y0, x1, y1 = p['box']
+            assert not (p['h'] > 0 and x0 < b[2] and x1 > b[0] and y0 < b[3] and y1 > b[1]), (p['ref'], b)
+    # where each boss starts to widen: boss_flare below the lowest ceiling near it
+    xs, ys, zz = surf['xs'], surf['ys'], surf['z']
+    boss_zf = []
+    boss_rs = [P['boss_r_snout'], P['boss_r']]
+    for h, br in zip(('H1', 'H2'), boss_rs):
+        near = np.hypot(*np.meshgrid(xs - ref[h]['x'], ys - ref[h]['y'])) <= br + P['boss_flare']
+        boss_zf.append(round(float(zz[near & (surf['d_edge'] > 0)].min()) - P['roof'] - P['boss_flare'], 3))
     # click ridges: 18 mm long, 10 mm apart, wherever there is no spine LED, belly opening or end of the case
     ring = resample(board['outline'], 1.0, closed=True)
     led_q = np.array([l['q'] for l in surf['led']])
@@ -412,7 +470,7 @@ def scad_data(board, surf, path):
         buttons=[m(ref[s]['x'], ref[s]['y']) for s in ('SW2', 'SW3')],
         nostril=m(ref['U10']['x'], ref['U10']['y']),
         flippers=[[m(x, y) for x, y in poly] for poly in (FRONT_FLIPPER, REAR_FLIPPER)],
-        blocks=blocks,
+        blocks=blocks, holders=holders, boss_zf=boss_zf, boss_rs=boss_rs, pocket=box(*P['battery']),
         cut_c=cm, cut_a=round(math.degrees(math.atan2(-CUT['n'][1], CUT['n'][0])), 3),
         clicks=[m(x, y) for x, y in clicks],
         usb_x=ref['J1']['x'], switch_x=ref['SW1']['x'], belly_y=-78.42,
@@ -467,6 +525,44 @@ def mesh_report(path):
     return len(t), int(flat.sum()), bad, vol, pts.max(0) - pts.min(0)
 
 
+def read_stl(path):
+    return np.fromfile(path, dtype=[('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')], offset=84)['v']
+
+
+def write_3mf(path, parts):
+    """One object made of several named parts (name, STL path), so a slicer can give each its own colour."""
+    import zipfile
+    objects = []
+    for i, (name, stl) in enumerate(parts, 1):
+        t = read_stl(stl)
+        pts, idx = np.unique(t.reshape(-1, 3), axis=0, return_inverse=True)
+        f = idx.reshape(-1, 3)
+        f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])]
+        objects.append('<object id="%d" type="model" name="%s"><mesh><vertices>\n%s\n</vertices><triangles>\n%s\n</triangles></mesh></object>'
+                       % (i, name, '\n'.join('<vertex x="%.4f" y="%.4f" z="%.4f"/>' % tuple(v) for v in pts),
+                          '\n'.join('<triangle v1="%d" v2="%d" v3="%d"/>' % tuple(v) for v in f)))
+    whole = len(parts) + 1
+    model = ('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" '
+             'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n<resources>\n%s\n<object id="%d" type="model" '
+             'name="dino_case"><components>%s</components></object>\n</resources>\n<build><item objectid="%d"/></build>\n</model>\n'
+             % ('\n'.join(objects), whole, ''.join('<component objectid="%d"/>' % i for i in range(1, whole)), whole))
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/'
+                   'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.'
+                   'relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-'
+                   '3dmodel+xml"/></Types>\n')
+        z.writestr('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/'
+                   'package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.'
+                   'com/3dmanufacturing/2013/01/3dmodel"/></Relationships>\n')
+        z.writestr('3D/3dmodel.model', model)
+
+
+PARTS = (('body', 'the case without the eye and the strip over the spine LEDs'), ('eye', 'the eyeball, without its slit pupil'),
+         ('leds', 'a strip along the spine over all 18 LEDs'))
+PARTS_SCAD = """color("#6b7280") import("../dino_case_body.stl", convexity = 10);
+color("#f5f5f0") import("../dino_case_eye.stl", convexity = 10);
+color("#f5f5f0") import("../dino_case_leds.stl", convexity = 10);
+"""
 SEC_SCAD = """// a flat cut through the finished case: plane "x" or "y", at = where (model coordinates)
 plane = "x"; at = 0;
 projection(cut = true)
@@ -502,6 +598,10 @@ def pictures(board, surf):
                             ('head_3d', 'false', '212,-55,3,52,0,25,95')):
         openscad(['--render', '--imgsize=1800,950', '--colorscheme=Tomorrow', '--camera=' + cam, '--projection=p',
                   '-D', 'flip=' + flip, '-o', 'pictures/%s.png' % name, 'build/view.scad'], 'view.log')
+    with open(os.path.join(BUILD, 'parts.scad'), 'w') as f:
+        f.write(PARTS_SCAD)
+    openscad(['--render', '--imgsize=1800,950', '--colorscheme=Tomorrow', '--camera=128,-65,0,38,0,12,365', '--projection=p',
+              '-o', 'pictures/colours.png', 'build/parts.scad'], 'view.log')
     outline = np.asarray(board['outline'])
 
     def paths(svg):
@@ -591,6 +691,7 @@ if __name__ == '__main__':
     if '--surface' in sys.argv:
         sys.exit(0)
     top_solid(surf, os.path.join(BUILD, 'top.stl'))
+    eye_solid(surf, os.path.join(BUILD, 'eye.stl'))
     scad_data(board, surf, os.path.join(BUILD, 'data.scad'))
     rows = air_report(board, surf)
     print('least air over a part (mm): ' + ', '.join('%s %.2f' % (r[1], r[0]) for r in rows[:8]))
@@ -602,4 +703,14 @@ if __name__ == '__main__':
     n, flat, bad, vol, size = mesh_report(os.path.join(HERE, 'dino_case.stl'))
     print('mesh: %d triangles (%d of no area), %d open or doubled edges, %.1f cm3 (about %.0f g of PLA printed solid), '
           '%.1f x %.1f x %.1f mm' % (n, flat, bad, vol, vol * 1.24, size[0], size[1], size[2]))
+    # the same case as three pieces, for three colours: separate files, and one 3MF holding all three
+    total = 0.0
+    for name, what in PARTS:
+        code, text = openscad(['-o', 'dino_case_%s.stl' % name, '--export-format', 'binstl', '-D', 'mode="%s"' % name, 'case.scad'],
+                              'part_%s.log' % name)
+        n, flat, bad, v, size = mesh_report(os.path.join(HERE, 'dino_case_%s.stl' % name))
+        total += v
+        print('piece %-5s %s: %d triangles, %d open or doubled edges, %.2f cm3' % (name, what, n, bad, v))
+    print('pieces together %.2f cm3, the whole case %.2f cm3' % (total, vol))
+    write_3mf(os.path.join(HERE, 'dino_case.3mf'), [(name, os.path.join(HERE, 'dino_case_%s.stl' % name)) for name, _ in PARTS])
     pictures(board, surf)
